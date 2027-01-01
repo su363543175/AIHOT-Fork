@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS admin_console_logins (token_hash text PRIMARY KEY, username text NOT NULL, credential_stamp text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), last_seen_at timestamptz NOT NULL DEFAULT now(), idle_expires_at timestamptz NOT NULL, expires_at timestamptz NOT NULL);

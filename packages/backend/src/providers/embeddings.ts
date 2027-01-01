@@ -15,19 +15,20 @@ import {
 import { z } from "zod";
 import { rejectConnectFailure } from "./llm.ts";
 import { credential, modelCallsEnabled } from "../config.ts";
+import { runtimeEnv } from "../runtime-config.ts";
 import { sql } from "../db.ts";
 import { sha256 } from "../lib/ids.ts";
 import { assertAccepted, completeReceipt, ModelOutputError, ModelUnavailableError, paidRequest, rejectReceivedResponse } from "./receipts.ts";
 
 export { decodeInt8Vector, dotInt8, encodeInt8Vector, type Int8Vector };
 
-const own = !!credential("models", "EMBEDDING_API_KEY");
-export const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || (own ? "text-embedding-3-small" : "text-embedding-v4");
+const own = () => !!credential("models", "EMBEDDING_API_KEY");
+export const embeddingModel = (): string => runtimeEnv("EMBEDDING_MODEL") || (own() ? "text-embedding-3-small" : "text-embedding-v4");
 /** Requested dimensions, when the provider takes the parameter (0 leaves it to the model). */
-export const EMBEDDING_DIMS = Number(process.env.EMBEDDING_DIMS ?? (own ? 0 : 256));
-const SERVICE = own ? "embedding" : "dashscope";
+export const embeddingDims = (): number => Number(runtimeEnv("EMBEDDING_DIMS") ?? (own() ? 0 : 256));
+const service = () => own() ? "embedding" : "dashscope";
 /** A vector of the configured size; a stored one of another size (EMBEDDING_DIMS changed) is computed again. */
-const VECTOR = EMBEDDING_DIMS > 0 ? z.array(z.number()).length(EMBEDDING_DIMS) : z.array(z.number()).min(1);
+const vectorSchema = (dims: number) => dims > 0 ? z.array(z.number()).length(dims) : z.array(z.number()).min(1);
 
 /** Embeddings are paid model calls: MODEL_CALLS_ENABLED=false switches them off like every other call. */
 export function embeddingsAvailable(): boolean {
@@ -37,19 +38,22 @@ export function embeddingsAvailable(): boolean {
 /** Null vectors: the receipt of a batch already stored, which keeps none. */
 async function embedBatch(texts: string[], subject: string, attemptTag?: string): Promise<{ vectors: number[][] | null; receiptId: number }> {
   if (!modelCallsEnabled()) throw new ModelUnavailableError("Model calls are disabled (MODEL_CALLS_ENABLED=false)");
-  const base = own ? credential("models", "EMBEDDING_BASE_URL") ?? "https://api.openai.com/v1" : credential("models", "DASHSCOPE_BASE_URL") ?? "https://dashscope.aliyuncs.com/compatible-mode/v1";
-  const key = own ? credential("models", "EMBEDDING_API_KEY") : credential("models", "DASHSCOPE_API_KEY");
+  const usingOwn = own();
+  const base = usingOwn ? credential("models", "EMBEDDING_BASE_URL") ?? "https://api.openai.com/v1" : credential("models", "DASHSCOPE_BASE_URL") ?? "https://dashscope.aliyuncs.com/compatible-mode/v1";
+  const key = usingOwn ? credential("models", "EMBEDDING_API_KEY") : credential("models", "DASHSCOPE_API_KEY");
   if (!key) throw new ModelUnavailableError("EMBEDDING_API_KEY (or DASHSCOPE_API_KEY) missing");
-  const request = { service: SERVICE, model: EMBEDDING_MODEL, purpose: "embedding", subject, identity: { model: EMBEDDING_MODEL, dims: EMBEDDING_DIMS, texts: texts.map((t) => sha256(t)) }, requestSummary: { count: texts.length }, attemptTag };
+  const model = embeddingModel();
+  const dims = embeddingDims();
+  const request = { service: service(), model, purpose: "embedding", subject, identity: { model, dims, texts: texts.map((t) => sha256(t)) }, requestSummary: { count: texts.length }, attemptTag };
   const call = async () => {
     const res = await fetch(`${base.replace(/\/$/, "")}/embeddings`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: EMBEDDING_MODEL, input: texts, ...(EMBEDDING_DIMS > 0 ? { dimensions: EMBEDDING_DIMS } : {}), encoding_format: "float" }),
+      body: JSON.stringify({ model, input: texts, ...(dims > 0 ? { dimensions: dims } : {}), encoding_format: "float" }),
       redirect: "error", signal: AbortSignal.timeout(60_000),
     }).catch(rejectConnectFailure);
     const text = await res.text();
-    assertAccepted(SERVICE, res.status, text);
+    assertAccepted(service(), res.status, text);
     let response: unknown;
     try { response = JSON.parse(text); }
     catch { response = { unparsable: text.slice(0, 20000) }; }
@@ -63,7 +67,7 @@ async function embedBatch(texts: string[], subject: string, attemptTag?: string)
   }
   try {
     const { data } = z.object({ data: z.array(z.object({
-      index: z.number().int().nonnegative(), embedding: VECTOR,
+      index: z.number().int().nonnegative(), embedding: vectorSchema(dims),
     })).length(texts.length) }).parse(receipt.response);
     data.sort((a, b) => a.index - b.index);
     if (data.some((item, index) => item.index !== index)) throw new Error("Embedding indices do not match inputs");
@@ -90,9 +94,9 @@ function storedLegacyVector(data: Buffer | null): number[] | null {
   return vector;
 }
 
-function validInt8(vec: Int8Vector | null): vec is Int8Vector {
+function validInt8(vec: Int8Vector | null, dims = embeddingDims()): vec is Int8Vector {
   if (!vec || vec.data.length === 0) return false;
-  return EMBEDDING_DIMS === 0 || vec.data.length === EMBEDDING_DIMS;
+  return dims === 0 || vec.data.length === dims;
 }
 
 /**
@@ -107,27 +111,29 @@ async function storedInt8Vectors(items: Array<{ id: string }>, hashes: Map<strin
            CASE WHEN cardinality(vector) = 0 THEN vec_i8 ELSE NULL END AS vec_i8,
            CASE WHEN cardinality(vector) > 0 OR vec_i8 IS NULL THEN array_send(vector) ELSE NULL END AS vector
     FROM embeddings
-    WHERE kind = 'article' AND model = ${EMBEDDING_MODEL} AND text_hash = ANY(${uniqueHashes}::text[])
+    WHERE kind = 'article' AND model = ${embeddingModel()} AND text_hash = ANY(${uniqueHashes}::text[])
     ORDER BY created_at DESC`;
   const ownMap = new Map<string, Int8Vector>();
   const byText = new Map<string, Int8Vector>();
   for (const row of rows) {
+    const dims = embeddingDims();
+    const model = embeddingModel();
     let vec = decodeInt8Vector(row.vec_i8);
-    if (!validInt8(vec)) {
+    if (!validInt8(vec, dims)) {
       let legacy = storedLegacyVector(row.vector);
       if (
         legacy
-        && EMBEDDING_MODEL === "text-embedding-v4"
-        && EMBEDDING_DIMS >= 64
-        && EMBEDDING_DIMS < 1024
+        && model === "text-embedding-v4"
+        && dims >= 64
+        && dims < 1024
         && legacy.length === 1024
       ) {
         // Matryoshka prefix transition: reuse existing 1024d text-embedding-v4 vectors at EMBEDDING_DIMS without re-billing.
-        legacy = legacy.slice(0, EMBEDDING_DIMS);
+        legacy = legacy.slice(0, dims);
       }
-      if (!legacy || !VECTOR.safeParse(legacy).success) continue;
+      if (!legacy || !vectorSchema(dims).safeParse(legacy).success) continue;
       vec = decodeInt8Vector(encodeInt8Vector(legacy));
-      if (!validInt8(vec)) continue;
+      if (!validInt8(vec, dims)) continue;
     }
     if (row.text_hash === hashes.get(row.ref_id)) ownMap.set(row.ref_id, vec);
     if (!byText.has(row.text_hash)) byText.set(row.text_hash, vec);
@@ -160,7 +166,7 @@ async function fillBatch(batch: Array<{ id: string; text: string }>, hashes: Map
       const { buf } = encoded[j]!;
       // Empty real[] (24B inline) satisfies the legacy NOT NULL column with zero TOAST and safe rollback.
       await tx`INSERT INTO embeddings (kind, ref_id, model, text_hash, vector, vec_i8)
-               VALUES ('article', ${item.id}, ${EMBEDDING_MODEL}, ${hashes.get(item.id)!}, '{}'::real[], ${buf})
+               VALUES ('article', ${item.id}, ${embeddingModel()}, ${hashes.get(item.id)!}, '{}'::real[], ${buf})
                ON CONFLICT (kind, ref_id, model) DO UPDATE
                SET text_hash = EXCLUDED.text_hash, vector = '{}'::real[], vec_i8 = EXCLUDED.vec_i8, created_at = now()`;
     }
@@ -201,7 +207,7 @@ const EPHEMERAL_CACHE_LIMIT = 6_000;
 const ephemeralCache = new Map<string, Int8Vector>();
 
 function ephemeralKey(textHash: string): string {
-  return `${EMBEDDING_MODEL}:${EMBEDDING_DIMS}:${textHash}`;
+  return `${embeddingModel()}:${embeddingDims()}:${textHash}`;
 }
 
 function cacheEphemeral(key: string, vec: Int8Vector): void {

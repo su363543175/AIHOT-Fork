@@ -65,7 +65,7 @@ flowchart LR
 
 | 文件 | 内容 |
 |---|---|
-| `module.ts` | 它的地址：页面、跳转、交给 api 处理的路径（类型见 `packages/contracts/src/modules.ts`） |
+| `module.ts` | 它的地址：页面、跳转、交给 api 处理的路径（类型见 `packages/contracts/src/modules.ts`）；页面标 `admin: true` 进 `/admin/*` 后台外壳，标 `gray: true` 给预览者，标 `bare: true` 是 `/admin/` 下不套后台外壳的独立私有页（如后台登录页） |
 | `server.ts` | 它接进后端的插口：接口、定时任务、队列、事件回调、后台页面的数据等（`packages/backend/src/modules.ts`，每个插口注明读它的文件） |
 | `web.tsx` | 它接进网页的插口：页面、导航项、主题页与后台的部件等（`apps/web/app/modules.ts`）；只在某一页出现的部件给出加载函数，随那一页的代码加载 |
 | `migrations/` | 它自己的表，和 `database/migrations/` 一起按文件名排序执行 |

@@ -23,7 +23,8 @@ process.env.EMBEDDING_DIMS = "4";
 process.env.EMBEDDING_MODEL = T;
 process.env.EMBEDDING_API_KEY = "test-key";
 process.env.EMBEDDING_BASE_URL = `${provider.url}/v1`;
-const { EMBEDDING_MODEL, ensureEmbeddings } = await import("@aihot/backend/providers/embeddings");
+const { embeddingModel, ensureEmbeddings } = await import("@aihot/backend/providers/embeddings");
+const EMBEDDING_MODEL = embeddingModel();
 after(async () => {
   await provider.close();
   await closeDb();

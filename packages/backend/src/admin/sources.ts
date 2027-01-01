@@ -11,6 +11,7 @@ import { sql, type Db } from "../db.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
 import { republishKey, requestRepublish } from "../jobs/publication.ts";
 import { normalizeUrl } from "../lib/url.ts";
+import { maskConfigSecrets } from "../lib/secret-mask.ts";
 import { emit, serverModules } from "../modules.ts";
 import { JINA_PREFIX, stripJinaPrefix } from "../providers/jina.ts";
 import { fetchJsonList } from "../sources/json-list.ts";
@@ -24,6 +25,11 @@ import { fetchXSearch } from "../sources/x.ts";
 import { xHandle } from "../sources/account.ts";
 import { SourceUses, useLabels } from "../sources/uses.ts";
 
+
+/** Defaults the admin console shows for new sources, taken from the same rules createSource applies. */
+export function adminSourceDefaults(): { siteFulltext: boolean; jinaMinIntervalMinutes: number } {
+  return { siteFulltext: SOURCE_DEFAULTS.siteFulltext, jinaMinIntervalMinutes: PAID_LISTING_FLOOR };
+}
 
 export interface SourceListFilters {
   q?: string;
@@ -212,9 +218,10 @@ async function saveSource(id: string, patch: z.infer<typeof EDITABLE>, input: { 
         WHERE a.source_id = ${id} AND NOT EXISTS (
           SELECT 1 FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance IS NOT NULL)`;
     }
+    const auditConfig = (value: unknown) => maskConfigSecrets(value);
     await audit(actor, "source.update", `source:${id}`, input.reason ?? null,
-      { ...Object.fromEntries(keys.map((k) => [k, before[k]])), ...(kindChanged ? { cursor: before.cursor } : {}) },
-      { ...patch, ...(kindChanged ? { cursor } : {}) }, { db: tx });
+      { ...Object.fromEntries(keys.map((k) => [k, k === "config" ? auditConfig(before[k]) : before[k]])), ...(kindChanged ? { cursor: before.cursor } : {}) },
+      { ...patch, ...(patch.config ? { config: auditConfig(patch.config) } : {}), ...(kindChanged ? { cursor } : {}) }, { db: tx });
     // What public exits show for this source's articles is derived from these fields: re-derive them
     // all (in the worker) so a revoked licence or an isolated source stops on every exit.
     const publisherChanged = patch.config && ["publisherRole", "publisherUrlPrefixes", "publisherRequiresDiscovery"].some(k => JSON.stringify((before.config as Record<string, unknown>)[k]) !== JSON.stringify(patch.config![k]));
@@ -307,7 +314,7 @@ export async function createSource(input: unknown, actor: string): Promise<Befor
             ${s.site_fulltext}, ${s.syndicate_fulltext}, now())
     ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (!row) throw new Conflict(`信源 ID ${s.id} 已存在`);
-    await audit(actor, "source.create", `source:${s.id}`, null, null, s, { db: tx });
+    await audit(actor, "source.create", `source:${s.id}`, null, null, { ...s, config: maskConfigSecrets(s.config) }, { db: tx });
     return { created: true as const, source: row };
   });
   if (!result.created || !s.uses.length) return result;

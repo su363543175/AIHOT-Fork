@@ -20,12 +20,14 @@ import { registerSchedules } from "./schedules.ts";
 import { ensureContentTargets } from "@aihot/backend/notify/deliver";
 import { startHeartbeat } from "@aihot/backend/operations/heartbeat";
 import { closeInterruptedRuns } from "@aihot/backend/jobs/runs";
+import { startRuntimeConfig } from "@aihot/backend/runtime-config-store";
 
 setDbSessionTimeouts({ statementTimeoutMs: 120_000, idleInTransactionTimeoutMs: 60_000 });
 setHotImageCacheLimit(0);
 setOriginConcurrencyLimit(4);
 installModules(SERVER_MODULES);
 assertProductionSecrets([["auth", "IMG_PROXY_SIGN_SECRET"]]);
+const stopRuntimeConfig = await startRuntimeConfig("worker");
 
 await ensureContentTargets();
 await closeInterruptedRuns();
@@ -58,6 +60,7 @@ const shutdown = async () => {
   await stopCacheListener();
   await searchIndexStopped;
   await stopModules();
+  await stopRuntimeConfig();
   await stopHeartbeat();
   const closing = performance.now();
   await closeDb();

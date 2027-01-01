@@ -64,6 +64,16 @@ function utcInstant(value: unknown): boolean {
 }
 
 /** The config entries a source of this kind would ignore or cannot run, e.g. ["adapter=site_cards", "detail.titleFoo"]. */
+/** The config keys a kind implements (README and admin hints list them). */
+export function supportedConfigKeys(kind: string): string[] {
+  return [...(KEYS[kind as SourceRow["kind"]] ?? [])];
+}
+
+/** Nested object keys the engine understands, by top-level config key. */
+export function supportedNestedConfigKeys(): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(NESTED).map(([k, v]) => [k, [...v]]));
+}
+
 export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string, unknown>): string[] {
   const allowed = new Set(KEYS[kind] ?? []);
   const moduleKeys = new Map<string, (value: unknown) => boolean>();

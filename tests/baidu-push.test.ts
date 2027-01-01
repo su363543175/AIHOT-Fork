@@ -23,8 +23,8 @@ const originalFetch = globalThis.fetch;
 after(closeDb);
 afterEach(async () => {
   globalThis.fetch = originalFetch;
-  config.baiduPushEnabled = false;
-  config.baiduPushToken = null;
+  process.env.BAIDU_PUSH_ENABLED = "false";
+  delete process.env.BAIDU_PUSH_TOKEN;
   installModules([]);
   await sql`DELETE FROM settings WHERE key = 'baidu-push.state'`;
   await sql`DELETE FROM discovery_push_state WHERE key = 'baidu-push.state'`;
@@ -40,8 +40,8 @@ const TOKEN = 'test-token-0123';
 function baidu(quota: number, reply?: (urls: string[]) => Response) {
   const requests: string[][] = [];
   let remain = quota;
-  config.baiduPushEnabled = true;
-  config.baiduPushToken = TOKEN;
+  process.env.BAIDU_PUSH_ENABLED = "true";
+  process.env.BAIDU_PUSH_TOKEN = TOKEN;
   globalThis.fetch = async (url, init) => {
     const u = new URL(String(url));
     assert.equal(`${u.origin}${u.pathname}`, 'http://data.zz.baidu.com/urls');
@@ -86,7 +86,7 @@ test('a dry run makes no request and acknowledges nothing', async () => {
   assert.equal((await submitBaiduPush(DAY1)).status, 'baseline');
   paths = [...paths, '/p/new'];
   assert.equal((await submitBaiduPush(DAY1_LATER)).status, 'disabled');
-  config.baiduPushEnabled = true;
+  process.env.BAIDU_PUSH_ENABLED = "true";
   assert.equal((await submitBaiduPush(DAY1_LATER)).status, 'disabled', 'no token, nothing to send with');
   const { requests } = baidu(100);
   await submitBaiduPush(DAY1_LATER);
@@ -166,7 +166,7 @@ async function material(id: string, at: string, source = 'baidu-editorial') {
   await sql`INSERT INTO articles (id,source_id,identity_key,url,title,published_at,timeline_at,discovered_at,updated_at)
     VALUES (${id},${source},${id},${`https://example.org/${id}`},'公开报道',${at},${at},${at},${at})`;
   await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category)
-    VALUES (${id},${source},'公开报道','公开摘要',${`https://example.org/${id}`},${at},${at},${at},true,true,true,${at},${at},'news','ai-models')`;
+    VALUES (${id},${source},'公开报道','公开摘要',${`https://example.org/${id}`},${at},${at},${at},true,true,true,${at},${at},'news','policy')`;
 }
 
 test('the report goes first, then pages that answer lasting searches, then stories and single articles, newer before older', async () => {

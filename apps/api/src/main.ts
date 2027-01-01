@@ -1,4 +1,5 @@
 import { startHeartbeat } from "@aihot/backend/operations/heartbeat";
+import { startRuntimeConfig } from "@aihot/backend/runtime-config-store";
 import { startWorkerWatchdog } from "@aihot/backend/operations/watch";
 import { closeSearchIndex } from "@aihot/backend/publication/search-index";
 import { buildApp } from "./app.ts";
@@ -8,6 +9,7 @@ import { handleHttpShutdown, prepareHttpProcess } from "./http/lifecycle.ts";
 // Bound request queries and abandoned transactions so a slow query cannot wedge the API pool.
 const listener = prepareHttpProcess({ statementTimeoutMs: 30_000, idleInTransactionTimeoutMs: 60_000 });
 
+const stopRuntimeConfig = await startRuntimeConfig("api");
 const enableWeb = process.env.NODE_ENV === "production" || hasWebBuild();
 const app = await buildApp({ originCache: true, l0Snapshots: true, web: enableWeb });
 if (!enableWeb) {
@@ -27,6 +29,7 @@ startWorkerWatchdog();
 
 handleHttpShutdown(async () => {
   await app.close();
+  await stopRuntimeConfig();
   await stopHeartbeat();
   closeSearchIndex();
 });

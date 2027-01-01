@@ -40,7 +40,7 @@ test("publication, repair and correction agree without moving releases, changing
 
 test("repair also removes a hidden false search hit, while preserving text and the original analysis", async () => {
   const at = new Date(Date.now() - 3600_000);
-  const factId = await fact(null, "模型发布");
+  const factId = await fact(null, "政策发布");
   const id = await report({ title: "腾讯混元推出新模型", fact: factId, subjects: ["qwen"], at });
   // Recreate the old stored projection. A new publication now rejects this tag even before the correction.
   await sql`UPDATE publications SET search_text=search_text || ' qwen' WHERE article_id=${id}`;

@@ -1,0 +1,13 @@
+{
+  "name": "@aihot/admin-console",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./module.ts",
+    "./server": "./server.ts",
+    "./shared/*": "./shared/*.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

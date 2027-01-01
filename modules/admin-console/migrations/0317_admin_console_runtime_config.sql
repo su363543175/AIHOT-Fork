@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS admin_console_runtime_config (key text PRIMARY KEY, value text NOT NULL, is_secret boolean NOT NULL DEFAULT false, version integer NOT NULL DEFAULT 1, updated_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());

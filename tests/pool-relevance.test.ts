@@ -22,7 +22,7 @@ before(async () => {
 });
 
 async function add(suffix: string, direct: string, body: string, options: {
-  title?: string; age?: number; channel?: "news" | "x"; category?: "ai-models" | "paper"; tags?: string[];
+  title?: string; age?: number; channel?: "news" | "x"; category?: "policy" | "research"; tags?: string[];
   visibility?: string; eligible?: boolean; future?: boolean; noSearchRow?: boolean; score?: number;
 } = {}) {
   const at = new Date(+now - (options.age ?? 60) * 1000);
@@ -30,7 +30,7 @@ async function add(suffix: string, direct: string, body: string, options: {
     VALUES (${id(suffix)}, ${T}, ${id(suffix)}, ${`https://example.org/${id(suffix)}`}, ${options.title ?? "neutral"}, ${at}, ${at})`;
   await sql`INSERT INTO publications (article_id, title, source_id, channel, category, tags, url, discovered_at, timeline_at, sort_at,
     selected, eligible, visibility, visible_after, search_text, score)
-    VALUES (${id(suffix)}, ${options.title ?? "neutral"}, ${T}, ${options.channel ?? "news"}, ${options.category ?? "ai-models"}, ${options.tags ?? []},
+    VALUES (${id(suffix)}, ${options.title ?? "neutral"}, ${T}, ${options.channel ?? "news"}, ${options.category ?? "policy"}, ${options.tags ?? []},
       ${`https://example.org/${id(suffix)}`}, ${at}, ${at}, ${at}, ${options.future ?? false}, ${options.eligible ?? true},
       ${options.visibility ?? "public"}, ${options.future ? new Date(+now + 60_000) : at}, ${direct}, ${options.score ?? null})`;
   if (!options.noSearchRow) await sql`INSERT INTO pool_search (article_id, direct, body) VALUES (${id(suffix)}, ${direct}, ${body})`;
@@ -126,11 +126,11 @@ test("company relevance retains tag-only candidates, boosts and unique totals", 
 });
 
 test("relevance retains combined filters and literal LIKE characters", async () => {
-  await add("filtered", "uv", "uv", { channel: "x", category: "paper", tags: [T] });
-  await add("wrong-channel", "uv", "uv", { category: "paper", tags: [T] });
+  await add("filtered", "uv", "uv", { channel: "x", category: "research", tags: [T] });
+  await add("wrong-channel", "uv", "uv", { category: "research", tags: [T] });
   await add("wrong-category", "uv", "uv", { channel: "x", tags: [T] });
-  await add("wrong-tag", "uv", "uv", { channel: "x", category: "paper" });
-  const filtered = await loadPool({ ...query("uv"), channel: "x", category: "paper", tag: T });
+  await add("wrong-tag", "uv", "uv", { channel: "x", category: "research" });
+  const filtered = await loadPool({ ...query("uv"), channel: "x", category: "research", tag: T });
   assert.deepEqual(filtered.items.map(item => item.id), [id("filtered")]);
   await add("literal", "qx%_\\z", "");
   await add("wildcard-lookalike", "qx-anything-z", "");
@@ -142,17 +142,17 @@ test("pool fields match any chosen direction, once per report, with the displaye
   t.after(() => app.close());
   const marker = id("fields");
   const addField = (suffix: string, tags: string[], score?: number, age = 60) =>
-    add(suffix, "fieldmatch", "", { tags: [marker, ...tags], score, age, category: "paper" });
+    add(suffix, "fieldmatch", "", { tags: [marker, ...tags], score, age, category: "research" });
   await addField("coding", ["编码"], 54.5, 1);
   await addField("video", ["视频"], 75, 2);
   await addField("both", ["编码", "视频"], 65, 86400);
   await addField("below", ["编码"], 54.4);
   await addField("search-only", ["编码"], 10);
   await addField("unscored", ["编码"]);
-  await addField("repo", ["开源/仓库"], 85);
+  await addField("repo", ["实践经验"], 85);
   await add("outside", "fieldmatch", "", { tags: [marker, "视频"], score: 80 });
-  await add("wrong-marker", "fieldmatch", "", { tags: ["视频"], score: 80, category: "paper" });
-  const base = { channel: "firstParty" as const, category: "paper" as const, tag: marker };
+  await add("wrong-marker", "fieldmatch", "", { tags: ["视频"], score: 80, category: "research" });
+  const base = { channel: "firstParty" as const, category: "research" as const, tag: marker };
   const scoped = { ...base, fields: ["coding", "video"], minScore: 55 };
   const list = await loadPool({ ...scoped, now });
   assert.deepEqual(list.items.map(i => [i.id, i.score]), [[id("coding"), 55], [id("video"), 75], [id("both"), 65]]);

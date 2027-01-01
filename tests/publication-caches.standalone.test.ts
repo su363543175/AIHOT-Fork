@@ -166,16 +166,15 @@ test("the listener epoch counts transitions, including a disconnect and reconnec
 });
 
 test("topic matching follows the SQL membership cases and directory order", () => {
-  const topics = ["agent", "meta", "anthropic"].map(slug => findTopic(slug)!);
+  const topics = ["digital-accounting", "mof", "ztccloud"].map(slug => findTopic(slug)!);
   const cases: Array<[string, string | null, string[], string[]]> = [
-    ["", null, ["Agent"], ["agent"]],
-    ["Anthropic Agent", null, [], []],
-    ["", null, ["entity:anthropic"], ["anthropic"]],
-    ["Unrelated", null, ["entity:anthropic", "entity:openai"], []],
-    ["Unrelated", "ANTHROPIC launches a model", ["entity:anthropic", "entity:openai"], ["anthropic"]],
-    ["Metadata", null, ["entity:meta", "entity:openai"], []],
-    ["发布Meta的新模型", null, ["entity:meta", "entity:openai"], ["meta"]],
-    ["Future", null, ["Agent", "entity:anthropic"], ["anthropic", "agent"]],
+    ["", null, ["会计数智化"], ["digital-accounting"]],
+    ["财政部与中兴新云合作", null, [], []],
+    ["", null, ["entity:ztccloud"], ["ztccloud"]],
+    ["Unrelated", null, ["entity:ztccloud", "entity:mof"], []],
+    ["Unrelated", "Ministry of Finance issues new guidance", ["entity:ztccloud", "entity:mof"], ["mof"]],
+    ["中兴新云发布财务共享方案", null, ["entity:ztccloud", "entity:mof"], ["ztccloud"]],
+    ["财政部发布新政策", null, ["会计数智化", "entity:mof"], ["mof", "digital-accounting"]],
   ];
   for (const [title, originalTitle, tags, expected] of cases) {
     assert.deepEqual(matchTopicSlugs({ title, originalTitle, tags }, topics), expected);

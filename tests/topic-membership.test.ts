@@ -17,9 +17,9 @@ test("topic lists and pool counts share the exact membership predicate", async (
   const now = new Date(+at + 1000);
   const cases = [
     { title: "", original: null, tags: ["Agent"], topics: ["agent"] },
-    { title: "插件支持工具调用", original: null, tags: ["MCP/工具调用", "entity:anthropic"], topics: ["anthropic"] },
-    { title: "MCP 协议发布更新", original: null, tags: ["MCP/工具调用"], topics: ["mcp"] },
-    { title: "新协议", original: "Model Context Protocol", tags: ["MCP/工具调用"], topics: ["mcp"] },
+    { title: "插件支持工具调用", original: null, tags: ["AI+财务", "entity:anthropic"], topics: ["anthropic"] },
+    { title: "MCP 协议发布更新", original: null, tags: ["AI+财务"], topics: ["mcp"] },
+    { title: "新协议", original: "Model Context Protocol", tags: ["AI+财务"], topics: ["mcp"] },
     { title: "Anthropic Agent", original: null, tags: [], topics: [] },
     { title: "MCP 协议", original: null, tags: [], topics: [] },
     { title: "", original: null, tags: [], topics: [] },

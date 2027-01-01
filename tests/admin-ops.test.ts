@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
-import { config } from "@aihot/backend/config";
 import { releaseReceipt } from "@aihot/backend/operations/recover";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
@@ -17,14 +16,11 @@ const T = tag();
 const SOURCE = `test-ops-${T}`;
 const savedEnv: Array<[string, string | undefined]> = [];
 const stubs: Array<{ close: () => Promise<void> }> = [];
-// config is a module-load snapshot: mutating it (not process.env) is what the running code sees.
-const savedConfigValve = config.dingtalkContentPushEnabled;
 const setEnv = (key: string, value: string) => {
   savedEnv.push([key, process.env[key]]);
   process.env[key] = value;
 };
 after(async () => {
-  config.dingtalkContentPushEnabled = savedConfigValve;
   for (const [key, value] of savedEnv.reverse()) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
@@ -94,7 +90,6 @@ test("an enabled DingTalk target receives signed markdown", async () => {
   stubs.push(dingtalk);
   setEnv("FEISHU_CONTENT_PUSH_ENABLED", "false");
   setEnv("DINGTALK_CONTENT_PUSH_ENABLED", "true");
-  config.dingtalkContentPushEnabled = true; // config is a load-time snapshot: the running code reads this
   setEnv("DINGTALK_PUSH_WEBHOOK_URL", `${dingtalk.url}/robot/send?access_token=tok-${T}`);
   setEnv("DINGTALK_PUSH_SECRET", secret);
   await sql`INSERT INTO notify_targets (key, purpose, kind, enabled, enabled_at, config_ref, note)
@@ -124,7 +119,6 @@ test("an enabled DingTalk target receives signed markdown", async () => {
 });
 
 test("a dingtalk target with its channel valve off records a skip and sends nothing", async () => {
-  config.dingtalkContentPushEnabled = false;
   await sql`UPDATE notify_targets SET enabled = false WHERE key IN (${`test-dingtalk-${T}`}, ${`test-target-${T}`})`;
   const dingtalk = await stub(() => ({ errcode: 0 }));
   stubs.push(dingtalk);
@@ -152,14 +146,14 @@ test("DingTalk markdown keeps an original link with brackets whole and dates lik
 });
 
 test("a push with no DingTalk form records a skip at an enabled DingTalk target", async () => {
-  config.dingtalkContentPushEnabled = true;
+  setEnv("DINGTALK_CONTENT_PUSH_ENABLED", "true");
   const key = `test-dingtalk-cardonly-${T}`;
   await sql`INSERT INTO notify_targets (key, purpose, kind, enabled, enabled_at, config_ref, note)
             VALUES (${key}, 'content', 'dingtalk_webhook', true, now() - interval '1 day', 'DINGTALK_PUSH_WEBHOOK_URL', 'test')`;
   const { deliverContent } = await import("@aihot/backend/notify/deliver");
   const out = await deliverContent({ subjectKind: "test", subjectId: `cardonly-${T}`, dedupeKey: `cardonly-${T}`, contentAt: new Date(), card: { any: 1 }, targetKey: key });
   assert.deepEqual(out, [{ target: key, status: "skipped" }]);
-  config.dingtalkContentPushEnabled = false;
+  setEnv("DINGTALK_CONTENT_PUSH_ENABLED", "false");
 });
 
 test("retired service budgets are hidden from listBudgets and rejected on updateBudget", async () => {

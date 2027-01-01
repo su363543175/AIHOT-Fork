@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS admin_console_processes (name text PRIMARY KEY, pid integer NOT NULL, started_at timestamptz NOT NULL DEFAULT now(), heartbeat_at timestamptz NOT NULL DEFAULT now(), loaded_version bigint NOT NULL DEFAULT 0, loaded_restart jsonb NOT NULL DEFAULT '{}'::jsonb);

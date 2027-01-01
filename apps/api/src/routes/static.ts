@@ -144,12 +144,16 @@ export function registerStatic(app: FastifyInstance) {
   app.get("/manifest.webmanifest", (req, reply) => sendFile(req, reply, path.join(PUBLIC, "manifest.webmanifest"), { cacheControl: ICON_CACHE, fill: true }));
   app.get("/openapi-v1.json", (req, reply) => sendFile(req, reply, path.join(PUBLIC, "openapi-v1.json"), { cacheControl: "public, max-age=300, must-revalidate", publicApi: true, fill: true }));
 
-  // IndexNow proves the key by a file at the site root named after it (INDEXNOW_KEY).
-  if (config.indexNowKey) {
-    const body = Buffer.from(config.indexNowKey);
+  // IndexNow proves the key by a file at the site root named after it (INDEXNOW_KEY). Read per request so an
+  // admin change applies without a restart.
+  app.get("/:indexNowFile(^[0-9a-f]{32}\\.txt$)", (req, reply) => {
+    const current = config.indexNowKey;
+    const file = (req.params as { indexNowFile: string }).indexNowFile;
+    if (!current || file !== `${current}.txt`) return reply.code(404).send();
+    const body = Buffer.from(current);
     const key: Entry = { body, etag: weakEtag(null, body) };
-    app.get(`/${config.indexNowKey}.txt`, (req, reply) => sendEntry(req, reply, key, { type: TYPES[".txt"]!, cacheControl: "public, max-age=3600" }));
-  }
+    return sendEntry(req, reply, key, { type: TYPES[".txt"]!, cacheControl: "public, max-age=3600" });
+  });
 
   // The site's icons (site/brand/): the standard ones, then any others it keeps at the root.
   for (const icon of [...STANDARD_ROOT_ICONS, ...SITE.rootIcons]) {

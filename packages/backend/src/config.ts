@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { DEPLOYMENT, SITE } from "@aihot/site";
+import { runtimeBool, runtimeEnv, runtimeOverride } from "./runtime-config.ts";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
@@ -32,11 +33,11 @@ function bool(name: string, fallback: boolean): boolean {
 }
 
 /** Collection schedules, workers and ingest endpoints all honor the same opt-in. */
-export const collectionEnabled = () => bool("COLLECT_ENABLED", false);
+export const collectionEnabled = () => runtimeBool("COLLECT_ENABLED", false);
 /** Model calls and model-dependent alerts honor the same runtime opt-in. */
-export const modelCallsEnabled = () => bool("MODEL_CALLS_ENABLED", false);
+export const modelCallsEnabled = () => runtimeBool("MODEL_CALLS_ENABLED", false);
 /** Internal Feishu chats, alerts, feedback forwarding and agent hub delivery honor the same runtime opt-in. */
-export const feishuInternalEnabled = () => bool("FEISHU_INTERNAL_ENABLED", false);
+export const feishuInternalEnabled = () => runtimeBool("FEISHU_INTERNAL_ENABLED", false);
 
 export const isProduction = env.NODE_ENV === "production";
 
@@ -57,14 +58,19 @@ export const config = {
   allowPrivateNetworkFetch: bool("ALLOW_PRIVATE_NETWORK_FETCH", false),
   /** Whole host names of self-hosted feed services on private addresses; only listing fetches use them. */
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
-  feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
-  dingtalkContentPushEnabled: bool("DINGTALK_CONTENT_PUSH_ENABLED", false),
-  indexNowSubmitEnabled: bool("INDEXNOW_SUBMIT_ENABLED", false),
+  get feishuContentPushEnabled() { return runtimeBool("FEISHU_CONTENT_PUSH_ENABLED", false); },
+  get dingtalkContentPushEnabled() { return runtimeBool("DINGTALK_CONTENT_PUSH_ENABLED", false); },
+  get indexNowSubmitEnabled() { return runtimeBool("INDEXNOW_SUBMIT_ENABLED", false); },
   /** IndexNow key (32 hex characters); without one nothing is submitted and no key file is served. */
-  indexNowKey: /^[0-9a-f]{32}$/.test(env.INDEXNOW_KEY ?? "") ? env.INDEXNOW_KEY! : null,
-  baiduPushEnabled: bool("BAIDU_PUSH_ENABLED", false),
+  get indexNowKey(): string | null {
+    const key = runtimeEnv("INDEXNOW_KEY");
+    return /^[0-9a-f]{32}$/.test(key ?? "") ? key! : null;
+  },
+  get baiduPushEnabled() { return runtimeBool("BAIDU_PUSH_ENABLED", false); },
+  /** Extra hosts accepted by MCP besides the site's own address and localhost. */
+  get mcpAllowedHosts() { return runtimeEnv("MCP_ALLOWED_HOSTS") ?? ""; },
   /** The token in Baidu's push address (搜索资源平台 · 普通收录 · API提交) for SITE_URL; a secret. */
-  baiduPushToken: env.BAIDU_PUSH_TOKEN || null,
+  get baiduPushToken(): string | null { return runtimeEnv("BAIDU_PUSH_TOKEN") ?? null; },
   /** Optional directory of per-group dotenv files (models.env, collectors.env, …); normally everything is in .env. */
   credentialsDir: credentialsDir ? path.resolve(REPO_ROOT, credentialsDir) : null,
   dataDir: str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data")),
@@ -98,6 +104,8 @@ export function credentials(group: CredentialGroup): Record<string, string> {
 }
 
 export function credential(group: CredentialGroup, name: string): string | null {
+  const override = runtimeOverride(name);
+  if (override !== undefined) return override.trim() !== "" ? override : null;
   const value = env[name] ?? credentials(group)[name];
   return value && value.trim() !== "" ? value : null;
 }

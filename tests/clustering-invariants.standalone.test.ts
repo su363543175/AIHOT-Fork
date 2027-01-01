@@ -4,6 +4,7 @@
 // launch anchoring, offline degraded 0 Hard-FP, surrogate-pair safe truncation, and 10k-fact INT8 scan speed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { GROUPING_PACK } from "@aihot/industry/taxonomy";
 import {
   averageInt8Vectors,
   decodeInt8ToFloat,
@@ -31,6 +32,157 @@ import {
   safeSliceCodePoints,
   type SignatureInput,
 } from "@aihot/backend/events/signature";
+
+// 示例行业夹具词表：仅用于测试共享聚簇引擎的不变量，站点实际词表在 industry/taxonomy.ts。
+const FIXTURE_PACK: IndustryGroupingPack = {
+  entities: [
+    { id: "openai", pattern: /openai|chatgpt|\bgpt[- ]?[o\d]|\bsora\b|\bcodex\b|\baltman\b|奥尔?特曼|\bastra\b|\bsol\b(?![-_](?:h\d|pi|exec|bench)|\s+bench\b)/i },
+    { id: "anthropic", pattern: /anthropic|\bclaude\b|\b(?:opus|sonnet|haiku)\s*\d|\bfable\b|\bmythos\b|\bamodei\b|阿莫迪/i },
+    { id: "google", pattern: /google|deepmind|\bgemini\b|谷歌|notebooklm|\bveo\s?\d|alphafold|nano\s*banana|antigravity|\bargon\b|\bneon\b|\bcarbon\b(?=\s*(?:成本|定价|推理|发布|上线|版|模型))/i },
+    { id: "deepseek", pattern: /deepseek|深度求索/i },
+    { id: "qwen", pattern: /\bqwen|通义|千问|alibaba|阿里云|阿里巴巴|阿里/i },
+    { id: "kimi", pattern: /\bkimi\b|月之暗面|\bmoonshot\b/i },
+    { id: "minimax", pattern: /minimax|海螺|hailuo|稀宇科技/i },
+    { id: "zhipu", pattern: /智谱|\bglm[- ]?[3-9]|\bz\.ai\b|zhipu/i },
+    { id: "xai", pattern: /\bxai\b|\bgrok\b/i },
+    { id: "meta", pattern: /\bmeta\b|\bllama\b|扎克伯格|zuckerberg|\bmuse\b/i },
+    { id: "microsoft", pattern: /microsoft|copilot|微软/i },
+    { id: "nvidia", pattern: /nvidia|英伟达|nemotron|blackwell|rubin|\bcuda\b|黄仁勋|jensen\s+huang/i },
+    { id: "hugging-face", pattern: /hugging\s?face/i },
+    { id: "cursor", pattern: /\bcursor\b|anysphere/i },
+    { id: "openrouter", pattern: /openrouter/i },
+    { id: "ant-group", pattern: /蚂蚁|inclusionai|百灵|ant\s*(?:group|ling)/i },
+    { id: "tencent", pattern: /腾讯|tencent|混元|hunyuan|元宝|workbuddy/i },
+    { id: "bytedance", pattern: /字节跳动|豆包|bytedance|doubao|火山引擎|volcengine|\btrae\b|seedance/i },
+    { id: "baidu", pattern: /百度|baidu|文心|\bernie\b/i },
+    { id: "stepfun", pattern: /阶跃星辰|stepfun|\bstep[- ]?[2-9]\b/i },
+    { id: "openbmb", pattern: /面壁智能|openbmb|minicpm/i },
+    { id: "xiaomi", pattern: /小米|xiaomi|\bmimo\b/i },
+    { id: "kling", pattern: /可灵|\bkling\b|快手|kuaishou/i },
+    { id: "meituan", pattern: /美团|meituan|longcat|龙猫/i },
+    { id: "mistral", pattern: /mistral/i },
+    { id: "perplexity", pattern: /perplexity/i },
+    { id: "apple", pattern: /\bapple\b|苹果/i },
+    { id: "amazon", pattern: /\bamazon\b|\baws\b|亚马逊/i },
+    { id: "huawei", pattern: /华为|huawei|昇腾|ascend/i },
+    { id: "ibm", pattern: /\bibm\b|granite/i },
+    { id: "tesla", pattern: /\btesla\b|特斯拉/i },
+    { id: "spacex", pattern: /\bspacex\b|马斯克|musk/i },
+    { id: "pixverse", pattern: /pixverse/i },
+    { id: "openclaw", pattern: /openclaw/i },
+    { id: "unitree", pattern: /宇树|unitree/i },
+    { id: "vercel", pattern: /vercel/i },
+    { id: "manus", pattern: /\bmanus\b/i },
+    { id: "ollama", pattern: /\bollama\b/i },
+    { id: "vllm", pattern: /\bvllm\b/i },
+    { id: "sglang", pattern: /\bsglang\b/i },
+    { id: "goodfire", pattern: /\bgoodfire\b/i },
+    { id: "nsa", pattern: /\bnsa\b|国家安全局/i },
+    { id: "coreweave", pattern: /\bcoreweave\b/i },
+    { id: "artificial-analysis", pattern: /artificial\s*analysis/i },
+    { id: "amd", pattern: /\bamd\b/i },
+    { id: "cohere", pattern: /\bcohere\b/i },
+    { id: "elevenlabs", pattern: /eleven\s?labs/i },
+    { id: "suno", pattern: /\bsuno\b/i },
+    { id: "midjourney", pattern: /midjourney/i },
+    { id: "cognition", pattern: /\bcognition\b|\bdevin\b/i },
+    { id: "luma-ai", pattern: /luma\s?ai|luma\s?labs/i },
+    { id: "waymo", pattern: /\bwaymo\b/i },
+    { id: "world-labs", pattern: /world\s*labs/i },
+    { id: "thinking-machines", pattern: /thinking\s*machines/i },
+    { id: "together-ai", pattern: /together\s*ai/i },
+    { id: "databricks", pattern: /\bdatabricks\b/i },
+    { id: "meshy", pattern: /\bmeshy\b/i },
+    { id: "tripo", pattern: /\btripo\b/i },
+    { id: "higgsfield", pattern: /\bhiggsfield\b/i },
+    { id: "sensetime", pattern: /\bsensetime\b|商汤|sensenova/i },
+    { id: "ai2", pattern: /\bai2\b|allen\s*ai|\ballenai\b|\bolmo\b/i },
+    { id: "arena", pattern: /\blmarena\b|\barena\.ai\b|\barena\b/i },
+    { id: "typesafe", pattern: /\btypesafe\b|\bjev\b/i },
+  ],
+  productFamilies: [
+    "gpt",
+    "claude(?:\\s+(?:code|opus|sonnet|haiku|fable|mythos))?",
+    "opus",
+    "sonnet",
+    "haiku",
+    "fable",
+    "mythos",
+    "gemini",
+    "veo",
+    "gemma",
+    "medgemma",
+    "nano\\s+banana",
+    "deepseek(?:-?(?:chat|reasoner|coder|ocr))?",
+    "qwen",
+    "glm",
+    "kimi",
+    "minimax",
+    "minicpm",
+    "longcat(?:-?flash(?:-?thinking)?)?",
+    "grok(?:\\s+bot)?",
+    "llama",
+    "mistral",
+    "codex",
+    "sora",
+    "openclaw",
+    "step",
+    "mimo",
+    "kling",
+    "hunyuan",
+    "ernie",
+    "doubao",
+    "pixverse",
+    "granite",
+    "vidu",
+    "seedance",
+    "flux",
+    "muse(?:\\s+ember)?",
+  ],
+  familyAliases: {
+    opus: "claude-opus",
+    sonnet: "claude-sonnet",
+    haiku: "claude-haiku",
+    fable: "claude-fable",
+    mythos: "claude-mythos",
+    "deepseek-chat": "deepseek",
+    "deepseek-reasoner": "deepseek",
+    "longcat-flash": "longcat",
+    "longcat-flash-thinking": "longcat",
+  },
+  ambiguousBareFamilies: ["step"],
+  hostSurfaces: [
+    /\b(antigravity|robotics|notebooklm|gemini\s+(?:app|mac|tasks|flow)|google\s+(?:search|flow|labs|pics|photos)|claude\s+(?:code|cowork)|chatgpt\s+(?:work|mac|ios)|codex|capture)\b/gi,
+  ],
+  benchmarks: [
+    { id: "code-arena", pattern: /\bcode\s*arena\b|webdev\s*arena/i },
+    { id: "design-arena", pattern: /\bdesign\s*arena\b/i },
+    { id: "vision-arena", pattern: /\bvision\s*arena\b/i },
+    { id: "image-edit-arena", pattern: /image\s*edit(?:ing)?\s*arena|单图编辑|图像编辑榜/i },
+    { id: "text-to-image-arena", pattern: /text[- ]to[- ]image\s*arena|文生图榜/i },
+    { id: "video-arena", pattern: /\bvideo\s*arena\b/i },
+    { id: "search-arena", pattern: /\bsearch\s*arena\b/i },
+    { id: "aa-intelligence-index", pattern: /intelligence\s*index|智能指数/i },
+    { id: "aa-coding-agent-index", pattern: /coding\s*agent\s*index/i },
+    { id: "swe-bench", pattern: /\bswe[- ]?bench\b/i },
+    { id: "terminal-bench", pattern: /\bterminal[- ]?bench\b/i },
+    { id: "arc-agi", pattern: /\barc[- ]?agi\b/i },
+    { id: "livecodebench", pattern: /\blivecodebench\b/i },
+    { id: "gpqa", pattern: /\bgpqa\b/i },
+  ],
+  researchOrgs: ["idc", "counterpoint", "gartner", "canalys", "omdia", "forrester", "trendforce", "信通院", "caict"],
+  rollingUrlPrefixes: [
+    "https://docs.deepseek.com/updates",
+    "https://api-docs.deepseek.com/updates",
+    "https://cursor.com/changelog",
+    "https://www.cursor.com/changelog",
+    "https://docs.anthropic.com/en/release-notes",
+    "https://platform.openai.com/docs/changelog",
+    "https://ai.google.dev/gemini-api/docs/changelog",
+  ],
+};
+
+const fixtureSig = (input: SignatureInput, pack: IndustryGroupingPack = FIXTURE_PACK) => extractSignature(input, pack);
 
 const BASE_TIME = Date.parse("2026-12-01T10:00:00Z");
 const hoursAfter = (h: number) => new Date(BASE_TIME + h * 3_600_000);
@@ -73,7 +225,7 @@ function factOf(
   overrides: Partial<IndexedFact> = {},
   pack?: IndustryGroupingPack,
 ): IndexedFact {
-  const sig = extractSignature(input, pack);
+  const sig = fixtureSig(input, pack ?? FIXTURE_PACK);
   return {
     factId,
     storyId,
@@ -211,8 +363,8 @@ test("7 adversarial hard-negative classes never auto-merge even at extreme embed
   ];
 
   for (const tc of adversarialPairs) {
-    const sa = extractSignature(tc.a);
-    const sb = extractSignature(tc.b);
+    const sa = fixtureSig(tc.a);
+    const sb = fixtureSig(tc.b);
     const conflictAB = hardConflictCheck(sa, sb);
     const conflictBA = hardConflictCheck(sb, sa);
     assert.equal(conflictAB.level, conflictBA.level, `${tc.name}: hardConflictCheck must be symmetric`);
@@ -254,13 +406,13 @@ test("Guardrail #3a: dual LAUNCH sharing PV routes to GRAY_STORY (never auto-att
 
   const [vCore, vLaunch2] = vecPair(0.84);
   const coreFact = factOf(10, 100, coreItem, vCore);
-  const dualPlan = evaluateStoryAttach(extractSignature(secondLaunch), vLaunch2, [coreFact]);
+  const dualPlan = evaluateStoryAttach(fixtureSig(secondLaunch), vLaunch2, [coreFact]);
   assert.equal(dualPlan.kind, "GRAY_STORY", "dual LAUNCH sharing PV must route to GRAY_STORY, never blind ATTACH_STORY");
   assert.equal(dualPlan.grayCandidates[0]?.storyId, 100);
 
   const [vCore2, vListing] = vecPair(0.82);
   const coreFact2 = factOf(10, 100, coreItem, vCore2);
-  const followupPlan = evaluateStoryAttach(extractSignature(listingFollowup), vListing, [coreFact2]);
+  const followupPlan = evaluateStoryAttach(fixtureSig(listingFollowup), vListing, [coreFact2]);
   assert.equal(followupPlan.kind, "ATTACH_STORY", "concrete LISTING follow-up sharing PV auto-attaches to Story Core");
   assert.equal(followupPlan.storyId, 100);
 });
@@ -277,8 +429,8 @@ test("Guardrail #3b: DIFF_OCC with ultra-high cosine (>= diffOccFactGrayCos) rou
     title: "OpenAI 预告即将发布 GPT-5.5",
     publishedAt: hoursAfter(2),
   });
-  const sa = extractSignature(a);
-  const sb = extractSignature(b);
+  const sa = fixtureSig(a);
+  const sb = fixtureSig(b);
   assert.equal(hardConflictCheck(sa, sb).level, "DIFF_OCC");
 
   const [vaHi, vbHi] = vecPair(0.92);
@@ -310,8 +462,8 @@ test("cross-lingual EN raw <-> ZH report pairs match cleanly without false hard 
     publishedAt: hoursAfter(3),
   });
 
-  const sEn = extractSignature(enOfficial);
-  const sZh = extractSignature(zhMedia);
+  const sEn = fixtureSig(enOfficial);
+  const sZh = fixtureSig(zhMedia);
   assert.equal(hardConflictCheck(sEn, sZh).level, null);
   assert.equal(hardConflictCheck(sZh, sEn).level, null);
   const sim = bilingualSim(sEn, sZh);
@@ -328,11 +480,11 @@ test("cross-lingual EN raw <-> ZH report pairs match cleanly without false hard 
 });
 
 test("rolling changelog URLs are excluded from exact-URL auto-merge while normal URLs are allowed", () => {
-  assert.equal(isRollingUrl("https://docs.anthropic.com/en/release-notes/claude-code"), true);
-  assert.equal(isRollingUrl("https://platform.openai.com/docs/changelog"), true);
-  assert.equal(isRollingUrl("https://docs.deepseek.com/updates"), true);
-  assert.equal(isRollingUrl("https://anthropic.com/news/claude-opus-5-5"), false);
-  assert.equal(isRollingUrl("https://arxiv.org/abs/2612.01234"), false);
+  assert.equal(isRollingUrl("https://docs.anthropic.com/en/release-notes/claude-code", FIXTURE_PACK), true);
+  assert.equal(isRollingUrl("https://platform.openai.com/docs/changelog", FIXTURE_PACK), true);
+  assert.equal(isRollingUrl("https://docs.deepseek.com/updates", FIXTURE_PACK), true);
+  assert.equal(isRollingUrl("https://anthropic.com/news/claude-opus-5-5", FIXTURE_PACK), false);
+  assert.equal(isRollingUrl("https://arxiv.org/abs/2612.01234", FIXTURE_PACK), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -347,15 +499,15 @@ test("empty IndustryGroupingPack extracts domain-agnostic signatures and still b
     researchOrgs: [],
     rollingUrlPrefixes: [],
   };
-  const v1 = extractSignature(
+  const v1 = fixtureSig(
     makeItem({ id: "oss-1", title: "Helios-Engine v2.4.0 released with zero-copy transport", url: "https://github.com/acme/helios" }),
     emptyPack,
   );
-  const v2 = extractSignature(
+  const v2 = fixtureSig(
     makeItem({ id: "oss-2", title: "Helios-Engine v3.1.0 released with zero-copy transport", url: "https://github.com/acme/helios" }),
     emptyPack,
   );
-  const roundup = extractSignature(
+  const roundup = fixtureSig(
     makeItem({ id: "oss-3", title: "Weekly Digest: Helios-Engine v2.4.0 and 10 other updates" }),
     emptyPack,
   );
@@ -446,9 +598,9 @@ test("pickStoryCore anchors on LAUNCH T1 over earlier date-only third-party LIST
   assert.equal(pickStoryCore([officialLaunch, earlyDateOnlyListing]).factId, 2);
 
   // Signal pre-filter & margin / LAUNCH protection
-  const sig = extractSignature(makeItem({ id: "sig-1", title: "MiniMax M4 is insanely fast on coding tasks!" }));
+  const sig = fixtureSig(makeItem({ id: "sig-1", title: "MiniMax M4 is insanely fast on coding tasks!" }));
   assert.equal(passesSignalPreFilter(sig, new Set(["minimax"]), new Set(), new Set(), new Set()), true);
-  assert.equal(passesSignalPreFilter(extractSignature(makeItem({ id: "sig-noise", title: "Good morning everyone, coffee time!" })), new Set(["minimax"]), new Set(["MiniMax"]), new Set(), new Set()), false);
+  assert.equal(passesSignalPreFilter(fixtureSig(makeItem({ id: "sig-noise", title: "Good morning everyone, coffee time!" })), new Set(["minimax"]), new Set(["MiniMax"]), new Set(), new Set()), false);
 
   // Two close competing stories (margin < 0.06) -> must defer to GRAY_SIGNAL rather than blindly auto-attaching
   const [vSig, vTop] = vecPair(0.92);
@@ -573,8 +725,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
   // 9.1 Bare 4-digit years must never be parsed as product version numbers (PV:).
   const yearA = makeItem({ id: "reg-yr-a", title: "Claude 2026 screen recording skill walkthrough" });
   const yearB = makeItem({ id: "reg-yr-b", title: "Claude 2026 dynamic workflow automation guide", publishedAt: hoursAfter(2) });
-  const sigYearA = extractSignature(yearA);
-  const sigYearB = extractSignature(yearB);
+  const sigYearA = fixtureSig(yearA);
+  const sigYearB = fixtureSig(yearB);
   for (const tok of [...sigYearA.slotTokens, ...sigYearB.slotTokens]) {
     assert.ok(!/^PV:.*=(?:19|20)\d{2}$/.test(tok), `4-digit year must not become a PV token (got ${tok})`);
   }
@@ -588,8 +740,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
   // 9.2 Hyphenated integer benchmark/model versions conflict symmetrically.
   const hypA = makeItem({ id: "reg-hyp-a", title: "Bench-X-2 public evaluation results released" });
   const hypB = makeItem({ id: "reg-hyp-b", title: "Bench-X-3 public evaluation results released", publishedAt: hoursAfter(1) });
-  const sigHypA = extractSignature(hypA);
-  const sigHypB = extractSignature(hypB);
+  const sigHypA = fixtureSig(hypA);
+  const sigHypB = fixtureSig(hypB);
   assert.equal(hardConflictCheck(sigHypA, sigHypB).level, "HARD_D", "Bench-X-2 vs Bench-X-3 must hard-conflict");
   assert.equal(hardConflictCheck(sigHypB, sigHypA).level, "HARD_D", "hyphenated version conflict must be symmetric");
   const [vHa, vHb] = vecPair(0.95);
@@ -598,8 +750,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
   // 9.3 Same model (with shared PV:) LISTING on different platforms or REVIEW on different hardware must stay in GRAY_FACT (never AUTO_MERGE via factAutoPvCos).
   const listA = makeItem({ id: "reg-list-a", title: "DeepSeek V4.2 现已上线 Together AI 推理平台" });
   const listB = makeItem({ id: "reg-list-b", title: "DeepSeek V4.2 现已上线 OpenRouter 推理平台", publishedAt: hoursAfter(2) });
-  const sigListA = extractSignature(listA);
-  const sigListB = extractSignature(listB);
+  const sigListA = fixtureSig(listA);
+  const sigListB = fixtureSig(listB);
   assert.ok([...sigListA.slotTokens].some((t) => t.startsWith("PV:") && sigListB.slotTokens.has(t)), "fixture must share a PV: slot");
   const [vLa, vLb] = vecPair(0.85);
   const listPlan = evaluateFactAttach(sigListB, vLb, [factOf(3, 3, listA, vLa)]);
@@ -607,8 +759,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
 
   const revA = makeItem({ id: "reg-rev-a", title: "实测 DeepSeek V4.2 在 RTX 4090 上的本地推理速度" });
   const revB = makeItem({ id: "reg-rev-b", title: "实测 DeepSeek V4.2 在 RTX 3060 上的本地推理速度", publishedAt: hoursAfter(2) });
-  const sigRevA = extractSignature(revA);
-  const sigRevB = extractSignature(revB);
+  const sigRevA = fixtureSig(revA);
+  const sigRevB = fixtureSig(revB);
   assert.ok([...sigRevA.slotTokens].some((t) => t.startsWith("PV:") && sigRevB.slotTokens.has(t)), "fixture must share a PV: slot");
   const [vRa, vRb] = vecPair(0.85);
   const revPlan = evaluateFactAttach(sigRevB, vRb, [factOf(4, 4, revA, vRa)]);
@@ -617,15 +769,15 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
   // 9.4 Funding / valuation / IPO news is a core tech event, never hard-killed by MARKET against discussion posts.
   const fundNews = makeItem({ id: "reg-fund-a", title: "星辰科技宣布完成 12 亿美元种子轮融资，估值达 60 亿美元" });
   const fundPost = makeItem({ id: "reg-fund-b", title: "StartupLabs just raised $1.2b in their seed round, wild valuation!", publishedAt: hoursAfter(1) });
-  const sigFundNews = extractSignature(fundNews);
-  const sigFundPost = extractSignature(fundPost);
+  const sigFundNews = fixtureSig(fundNews);
+  const sigFundPost = fixtureSig(fundPost);
   assert.notEqual(sigFundNews.action, "MARKET", "funding round news must not be classified as MARKET");
   assert.notEqual(hardConflictCheck(sigFundNews, sigFundPost).level, "HARD_D", "funding news + discussion post must not be hard-killed by market_vs_event");
   assert.notEqual(hardConflictCheck(sigFundPost, sigFundNews).level, "HARD_D");
 
   const ipoNews = makeItem({ id: "reg-ipo-a", title: "NovaAI 递交 IPO 招股书披露双层投票权架构" });
   const ipoPost = makeItem({ id: "reg-ipo-b", title: "解读 NovaAI IPO 投票权方案背后的治理设计", publishedAt: hoursAfter(1) });
-  assert.notEqual(hardConflictCheck(extractSignature(ipoNews), extractSignature(ipoPost)).level, "HARD_D", "IPO news + commentary must not be hard-killed by MARKET");
+  assert.notEqual(hardConflictCheck(fixtureSig(ipoNews), fixtureSig(ipoPost)).level, "HARD_D", "IPO news + commentary must not be hard-killed by MARKET");
 
   // 9.5 Sub-brand vs parent releasing the exact same versioned model/artifact escapes distinct_launch_subject,
   //     while an unrelated third-party app piggybacking on a base model name remains blocked.
@@ -642,8 +794,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
     factFrame: { subject: "星云集团", action: "发布", object: "LingNova-3.1-flash" },
     publishedAt: hoursAfter(1),
   });
-  const sigSub = extractSignature(subBrand);
-  const sigPar = extractSignature(parentBrand);
+  const sigSub = fixtureSig(subBrand);
+  const sigPar = fixtureSig(parentBrand);
   assert.notEqual(
     hardConflictCheck(sigSub, sigPar).level,
     "HARD_D",
@@ -662,8 +814,8 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
     factFrame: { subject: "Acme", action: "发布", object: "Acme Mail" },
     publishedAt: hoursAfter(2),
   });
-  const sigBase = extractSignature(baseLaunch);
-  const sigApp = extractSignature(thirdPartyApp);
+  const sigBase = fixtureSig(baseLaunch);
+  const sigApp = fixtureSig(thirdPartyApp);
   assert.equal(hardConflictCheck(sigBase, sigApp).level, "DIFF_OCC", "unrelated third-party product piggybacking on a base model must block auto-merge via DIFF_OCC");
   assert.equal(hardConflictCheck(sigApp, sigBase).level, "DIFF_OCC");
   const [vBase, vApp] = vecPair(0.86);
@@ -679,31 +831,31 @@ test("universal rule regressions: years excluded from PV, hyphenated int version
 //     notation, roundup precision, and executive/entity alias unification
 // ---------------------------------------------------------------------------
 test("URL artifact extraction prevents HF blog & GitHub sub-page collisions and enforces artifactMinCos + time guard", () => {
-  const hfBlogA = extractSignature(makeItem({ id: "art-1", title: "Acme Robotics Sim2Real guide", url: "https://huggingface.co/blog/acme/sim2real-guide" }));
-  const hfBlogB = extractSignature(makeItem({ id: "art-2", title: "Acme Parse dataset release", url: "https://huggingface.co/blog/acme/parse-dataset" }));
+  const hfBlogA = fixtureSig(makeItem({ id: "art-1", title: "Acme Robotics Sim2Real guide", url: "https://huggingface.co/blog/acme/sim2real-guide" }));
+  const hfBlogB = fixtureSig(makeItem({ id: "art-2", title: "Acme Parse dataset release", url: "https://huggingface.co/blog/acme/parse-dataset" }));
   assert.equal(hfBlogA.artifacts.size, 0, "HF org blog URLs must not collapse into hf:blog/<org>");
   assert.equal(hfBlogB.artifacts.size, 0);
 
-  const hfDsA = extractSignature(makeItem({ id: "art-3", title: "Dataset A", url: "https://huggingface.co/datasets/acme/ds-alpha" }));
-  const hfDsB = extractSignature(makeItem({ id: "art-4", title: "Dataset B", url: "https://huggingface.co/datasets/acme/ds-beta" }));
+  const hfDsA = fixtureSig(makeItem({ id: "art-3", title: "Dataset A", url: "https://huggingface.co/datasets/acme/ds-alpha" }));
+  const hfDsB = fixtureSig(makeItem({ id: "art-4", title: "Dataset B", url: "https://huggingface.co/datasets/acme/ds-beta" }));
   assert.ok(hfDsA.artifacts.has("hf-dataset:acme/ds-alpha"));
   assert.ok(hfDsB.artifacts.has("hf-dataset:acme/ds-beta"));
   assert.equal(hfDsA.artifacts.has("hf:datasets/acme"), false);
 
-  const hfPaper = extractSignature(makeItem({ id: "art-5", title: "Paper via HF", url: "https://huggingface.co/papers/2612.04321" }));
-  const arxivPaper = extractSignature(makeItem({ id: "art-6", title: "Paper via arXiv", url: "https://arxiv.org/abs/2612.04321" }));
+  const hfPaper = fixtureSig(makeItem({ id: "art-5", title: "Paper via HF", url: "https://huggingface.co/papers/2612.04321" }));
+  const arxivPaper = fixtureSig(makeItem({ id: "art-6", title: "Paper via arXiv", url: "https://arxiv.org/abs/2612.04321" }));
   assert.ok(hfPaper.artifacts.has("arxiv:2612.04321"));
   assert.ok(arxivPaper.artifacts.has("arxiv:2612.04321"));
 
-  const ghRel1 = extractSignature(makeItem({ id: "art-7", title: "Tool v1.0.0", url: "https://github.com/acme/cli/releases/tag/v1.0.0" }));
-  const ghRel2 = extractSignature(makeItem({ id: "art-8", title: "Tool v1.1.0", url: "https://github.com/acme/cli/releases/tag/v1.1.0" }));
-  const ghNested1 = extractSignature(makeItem({ id: "art-8a", title: "Monorepo v1", url: "https://github.com/acme/cli/releases/tag/release/v1" }));
-  const ghNested2 = extractSignature(makeItem({ id: "art-8b", title: "Monorepo v2", url: "https://github.com/acme/cli/releases/tag/release/v2" }));
-  const ghCaseUpper = extractSignature(makeItem({ id: "art-8c", title: "Upper tag", url: "https://github.com/acme/cli/releases/tag/Release-A" }));
-  const ghCaseLower = extractSignature(makeItem({ id: "art-8d", title: "Lower tag", url: "https://github.com/acme/cli/releases/tag/release-a" }));
-  const ghIssue = extractSignature(makeItem({ id: "art-9", title: "Bug report", url: "https://github.com/acme/cli/issues/42" }));
-  const ghBlob = extractSignature(makeItem({ id: "art-10", title: "Docs update", url: "https://github.com/acme/cli/blob/main/README.md" }));
-  const ghRoot = extractSignature(makeItem({ id: "art-11", title: "Repo launch", url: "https://github.com/acme/cli" }));
+  const ghRel1 = fixtureSig(makeItem({ id: "art-7", title: "Tool v1.0.0", url: "https://github.com/acme/cli/releases/tag/v1.0.0" }));
+  const ghRel2 = fixtureSig(makeItem({ id: "art-8", title: "Tool v1.1.0", url: "https://github.com/acme/cli/releases/tag/v1.1.0" }));
+  const ghNested1 = fixtureSig(makeItem({ id: "art-8a", title: "Monorepo v1", url: "https://github.com/acme/cli/releases/tag/release/v1" }));
+  const ghNested2 = fixtureSig(makeItem({ id: "art-8b", title: "Monorepo v2", url: "https://github.com/acme/cli/releases/tag/release/v2" }));
+  const ghCaseUpper = fixtureSig(makeItem({ id: "art-8c", title: "Upper tag", url: "https://github.com/acme/cli/releases/tag/Release-A" }));
+  const ghCaseLower = fixtureSig(makeItem({ id: "art-8d", title: "Lower tag", url: "https://github.com/acme/cli/releases/tag/release-a" }));
+  const ghIssue = fixtureSig(makeItem({ id: "art-9", title: "Bug report", url: "https://github.com/acme/cli/issues/42" }));
+  const ghBlob = fixtureSig(makeItem({ id: "art-10", title: "Docs update", url: "https://github.com/acme/cli/blob/main/README.md" }));
+  const ghRoot = fixtureSig(makeItem({ id: "art-11", title: "Repo launch", url: "https://github.com/acme/cli" }));
   assert.ok(ghRel1.artifacts.has("github-release:acme/cli@v1.0.0"));
   assert.ok(ghRel2.artifacts.has("github-release:acme/cli@v1.1.0"));
   assert.ok(ghNested1.artifacts.has("github-release:acme/cli@release/v1"));
@@ -718,11 +870,11 @@ test("URL artifact extraction prevents HF blog & GitHub sub-page collisions and 
   const artBase = makeItem({ id: "art-g1", title: "Acme releases Helios engine", url: "https://github.com/acme/helios", publishedAt: hoursAfter(0) });
   const artUnrelated = makeItem({ id: "art-g2", title: "Security advisory on unrelated Linux dependency", url: "https://github.com/acme/helios", publishedAt: hoursAfter(4) });
   const [vLowA, vLowB] = vecPair(0.46);
-  const lowPlan = evaluateFactAttach(extractSignature(artUnrelated), vLowB, [factOf(1, 1, artBase, vLowA)]);
+  const lowPlan = evaluateFactAttach(fixtureSig(artUnrelated), vLowB, [factOf(1, 1, artBase, vLowA)]);
   assert.equal(lowPlan.kind, "GRAY_FACT", "sharedArtifact with cosine < 0.60 must defer to GRAY_FACT, never blind AUTO_MERGE");
 
   const [vHiA, vHiB] = vecPair(0.75);
-  const hiPlan = evaluateFactAttach(extractSignature(artUnrelated), vHiB, [factOf(1, 1, artBase, vHiA)]);
+  const hiPlan = evaluateFactAttach(fixtureSig(artUnrelated), vHiB, [factOf(1, 1, artBase, vHiA)]);
   assert.equal(hiPlan.kind, "AUTO_MERGE", "sharedArtifact with cosine >= 0.60 within fact window auto-merges");
 
   // Offline CG-UF must distinguish real zero/negative cosine from missing vector (null) on sharedArtifact.
@@ -736,7 +888,7 @@ test("URL artifact extraction prevents HF blog & GitHub sub-page collisions and 
 
   // Shared artifact beyond factMaxHours (72h) but within factGrayMaxHours (96h) defers to GRAY_FACT.
   const artLate = makeItem({ id: "art-g3", title: "Acme Helios follow-up report", url: "https://github.com/acme/helios", publishedAt: hoursAfter(84) });
-  const latePlan = evaluateFactAttach(extractSignature(artLate), vHiB, [factOf(1, 1, artBase, vHiA)]);
+  const latePlan = evaluateFactAttach(fixtureSig(artLate), vHiB, [factOf(1, 1, artBase, vHiA)]);
   assert.equal(latePlan.kind, "GRAY_FACT", "sharedArtifact beyond factMaxHours must not blind auto-merge");
 });
 
@@ -756,8 +908,8 @@ test("single-side missing vector falls back smoothly to bilingual sparse recall 
   const [vQuery] = vecPair(1.0);
   // Candidate fact lacks a vector (centroid=null, repVecs=[]), while incoming article has a real dense vector.
   const unhydratedFact = factOf(10, 100, existing, null);
-  const sigIn = extractSignature(incoming);
-  assert.ok(bilingualSim(extractSignature(existing), sigIn) >= 0.45);
+  const sigIn = fixtureSig(incoming);
+  assert.ok(bilingualSim(fixtureSig(existing), sigIn) >= 0.45);
 
   const factPlan = evaluateFactAttach(sigIn, vQuery, [unhydratedFact]);
   assert.equal(factPlan.kind, "GRAY_FACT", "single-side missing vector must route to GRAY_FACT via sparse fallback");
@@ -767,7 +919,7 @@ test("single-side missing vector falls back smoothly to bilingual sparse recall 
   assert.equal(storyPlan.kind, "GRAY_STORY", "single-side missing vector must route to GRAY_STORY rather than dropping to NEW_STORY");
   assert.equal(storyPlan.grayCandidates[0]?.storyId, 100);
 
-  const sigPost = extractSignature(makeItem({ id: "ss-sig", title: "Suno Visuals 视频生成工具太强了，为音乐生成视频画面效果惊艳" }));
+  const sigPost = fixtureSig(makeItem({ id: "ss-sig", title: "Suno Visuals 视频生成工具太强了，为音乐生成视频画面效果惊艳" }));
   const signalPlan = evaluateSignalAttach(sigPost, vQuery, [unhydratedFact]);
   assert.equal(signalPlan.kind, "GRAY_SIGNAL", "signal against unhydrated core must enter GRAY_SIGNAL and never lexical AUTO_ATTACH");
   assert.equal(signalPlan.topCandidates[0]?.storyId, 100);
@@ -776,88 +928,88 @@ test("single-side missing vector falls back smoothly to bilingual sparse recall 
   const pvLaunch = makeItem({ id: "ss-pv1", title: "Anthropic 正式发布 Claude Opus 5.5 旗舰推理模型", firstParty: true, publishedAt: hoursAfter(0) });
   const pvReview = makeItem({ id: "ss-pv2", title: "实测 Claude Opus 5.5 旗舰推理模型编码与长上下文表现", publishedAt: hoursAfter(6) });
   const unhydratedLaunch = factOf(20, 200, pvLaunch, null);
-  const pvStoryPlan = evaluateStoryAttach(extractSignature(pvReview), vQuery, [unhydratedLaunch]);
+  const pvStoryPlan = evaluateStoryAttach(fixtureSig(pvReview), vQuery, [unhydratedLaunch]);
   assert.equal(pvStoryPlan.kind, "GRAY_STORY", "single-side missing vector follow-up must route to GRAY_STORY rather than blind ATTACH_STORY");
 });
 
 test("P1-1 & P1-2 calibrations: earnings word boundary, hyphen/space edition versions, roundup precision, and entity aliases", () => {
   // 1. "learnings" must not match MARKET via earnings substring; standalone "earnings" still does.
-  const learnings = extractSignature(makeItem({ id: "p1-1", title: "Key learnings from scaling frontier RL safety" }));
-  const realEarnings = extractSignature(makeItem({ id: "p1-2", title: "NVIDIA Q3 earnings beat expectations" }));
+  const learnings = fixtureSig(makeItem({ id: "p1-1", title: "Key learnings from scaling frontier RL safety" }));
+  const realEarnings = fixtureSig(makeItem({ id: "p1-2", title: "NVIDIA Q3 earnings beat expectations" }));
   assert.notEqual(learnings.action, "MARKET", "'learnings' must not false-trigger MARKET");
   assert.equal(realEarnings.action, "MARKET");
 
   // MARKET signal post against a LAUNCH story core must defer to GRAY_SIGNAL even at cosine 0.95 (never AUTO_ATTACH),
   // whereas an ordinary REVIEW reaction post may still AUTO_ATTACH.
   const chipLaunch = makeItem({ id: "p1-m1", title: "英伟达正式发布新一代 Blackwell Ultra 推理芯片", firstParty: true });
-  const stockSignal = extractSignature(makeItem({ id: "p1-m2", title: "英伟达发布 Blackwell Ultra 后股价大涨 8%" }));
-  const reviewSignal = extractSignature(makeItem({ id: "p1-m3", title: "实测英伟达新一代 Blackwell Ultra 推理芯片吞吐翻倍" }));
+  const stockSignal = fixtureSig(makeItem({ id: "p1-m2", title: "英伟达发布 Blackwell Ultra 后股价大涨 8%" }));
+  const reviewSignal = fixtureSig(makeItem({ id: "p1-m3", title: "实测英伟达新一代 Blackwell Ultra 推理芯片吞吐翻倍" }));
   const [vChip, vSig] = vecPair(0.95);
   const chipCore = factOf(30, 300, chipLaunch, vChip);
   assert.equal(evaluateSignalAttach(stockSignal, vSig, [chipCore]).kind, "GRAY_SIGNAL", "MARKET signal must never AUTO_ATTACH to LAUNCH core");
   assert.equal(evaluateSignalAttach(reviewSignal, vSig, [chipCore]).kind, "AUTO_ATTACH", "REVIEW reaction signal may still AUTO_ATTACH");
 
   // 2. Space vs hyphen edition notation is compatible, while distinct tiers / versions still hard-conflict (even space vs hyphen).
-  const dsSpace = extractSignature(makeItem({ id: "p1-3", title: "DeepSeek V4.1 Flash 正式发布" }));
-  const dsHyphen = extractSignature(makeItem({ id: "p1-4", title: "DeepSeek V4.1-Flash 正式发布" }));
-  const dsPro = extractSignature(makeItem({ id: "p1-5", title: "DeepSeek V4.1-Pro 正式发布" }));
-  const dsOld = extractSignature(makeItem({ id: "p1-6", title: "DeepSeek V4 Pro API 继续提供" }));
+  const dsSpace = fixtureSig(makeItem({ id: "p1-3", title: "DeepSeek V4.1 Flash 正式发布" }));
+  const dsHyphen = fixtureSig(makeItem({ id: "p1-4", title: "DeepSeek V4.1-Flash 正式发布" }));
+  const dsPro = fixtureSig(makeItem({ id: "p1-5", title: "DeepSeek V4.1-Pro 正式发布" }));
+  const dsOld = fixtureSig(makeItem({ id: "p1-6", title: "DeepSeek V4 Pro API 继续提供" }));
   assert.equal(hardConflictCheck(dsSpace, dsHyphen).level, null, "V4.1 Flash vs V4.1-Flash must be compatible");
   assert.equal(hardConflictCheck(dsHyphen, dsPro).level, "HARD_D", "V4.1-Flash vs V4.1-Pro distinct tiers must still conflict");
   assert.equal(hardConflictCheck(dsSpace, dsPro).level, "HARD_D", "space-separated V4.1 Flash vs hyphenated V4.1-Pro must still conflict");
   assert.equal(hardConflictCheck(dsHyphen, dsOld).level, "HARD_D", "V4.1-Flash vs V4 distinct versions must still conflict");
 
-  const mimoBase = extractSignature(makeItem({ id: "p1-7", title: "小米发布并开源 MiMo-V2.6 系列" }));
-  const mimoPro = extractSignature(makeItem({ id: "p1-8", title: "小米 MiMo-V2.6-Pro 发布" }));
+  const mimoBase = fixtureSig(makeItem({ id: "p1-7", title: "小米发布并开源 MiMo-V2.6 系列" }));
+  const mimoPro = fixtureSig(makeItem({ id: "p1-8", title: "小米 MiMo-V2.6-Pro 发布" }));
   assert.equal(hardConflictCheck(mimoBase, mimoPro).level, null, "MiMo-V2.6 series vs MiMo-V2.6-Pro must be compatible");
 
   // 3. Roundup guards: identical title+titleZh with 1 semicolon or long raw post with semicolons is NOT roundup;
   //    original-only roundup delimiters survive Chinese translation; multi-company joint safety pact is NOT roundup; IT早报 IS roundup.
-  const singleSemi = extractSignature(makeItem({
+  const singleSemi = fixtureSig(makeItem({
     id: "p1-9",
     title: "某厂发布新模型；同期下调 API 价格",
     titleZh: "某厂发布新模型；同期下调 API 价格",
   }));
   assert.equal(singleSemi.isRoundup, false, "single semicolon duplicated across title and titleZh must not trigger roundup");
 
-  const origOnlySlash = extractSignature(makeItem({
+  const origOnlySlash = fixtureSig(makeItem({
     id: "p1-9b",
     title: "OpenAI / Anthropic / Google release weekly updates",
     titleZh: "OpenAI、Anthropic 与 Google 同步发布本周动态",
   }));
   assert.equal(origOnlySlash.isRoundup, true, "roundup slashes present only in original title must still be detected when titleZh exists");
 
-  const origOnlySemi = extractSignature(makeItem({
+  const origOnlySemi = fixtureSig(makeItem({
     id: "p1-9c",
     title: "OpenAI 推新工具；Anthropic 降价；Google 更新搜索",
     titleZh: "OpenAI 推新工具，Anthropic 降价，Google 更新搜索",
   }));
   assert.equal(origOnlySemi.isRoundup, true, "short original title semicolons must still be detected when titleZh replaces them with commas");
 
-  const longPost = extractSignature(makeItem({
+  const longPost = fixtureSig(makeItem({
     id: "p1-10",
     title: "Q3 results detailed breakdown: data center revenue up 90% year-over-year；networking growth accelerates strongly；gross margin stays above seventy percent across all cloud tiers worldwide",
   }));
   assert.equal(longPost.isRoundup, false, "long raw post > 120 chars with semicolons must not false-trigger roundup");
 
-  const jointPact = extractSignature(makeItem({
+  const jointPact = fixtureSig(makeItem({
     id: "p1-11",
     title: "White House announces AI safety pact signed by Google, OpenAI, Anthropic, and Meta",
   }));
   assert.equal(jointPact.isRoundup, false, "multi-company joint safety pact must not be misclassified as a roundup");
 
-  const morningBrief = extractSignature(makeItem({
+  const morningBrief = fixtureSig(makeItem({
     id: "p1-12",
     title: "IT早报 0914：OpenAI 与 Anthropic 签署安全倡议；智谱宣布新一轮融资",
   }));
   assert.equal(morningBrief.isRoundup, true, "IT早报 morning digest must remain classified as roundup");
 
   // 4. Executive & vendor alias unification in taxonomy pack (and NVIDIA SoL-Pi / SOL-ExecBench exclusion)
-  assert.ok(extractSignature(makeItem({ id: "p1-13", title: "黄仁勋宣布回归董事会" })).entities.has("nvidia"));
-  assert.ok(extractSignature(makeItem({ id: "p1-14", title: "Ai2 与 Allen AI 发布 Olmo 3" })).entities.has("ai2"));
-  assert.ok(extractSignature(makeItem({ id: "p1-15", title: "商汤发布 SenseNova U1.6" })).entities.has("sensetime"));
-  assert.ok(extractSignature(makeItem({ id: "p1-16", title: "TypeSafe 发布决策模型 Jev" })).entities.has("typesafe"));
-  assert.equal(extractSignature(makeItem({ id: "p1-17", title: "NVIDIA 发布 SOL-ExecBench 与 SoL-Pi 基准" })).entities.has("openai"), false);
+  assert.ok(fixtureSig(makeItem({ id: "p1-13", title: "黄仁勋宣布回归董事会" })).entities.has("nvidia"));
+  assert.ok(fixtureSig(makeItem({ id: "p1-14", title: "Ai2 与 Allen AI 发布 Olmo 3" })).entities.has("ai2"));
+  assert.ok(fixtureSig(makeItem({ id: "p1-15", title: "商汤发布 SenseNova U1.6" })).entities.has("sensetime"));
+  assert.ok(fixtureSig(makeItem({ id: "p1-16", title: "TypeSafe 发布决策模型 Jev" })).entities.has("typesafe"));
+  assert.equal(fixtureSig(makeItem({ id: "p1-17", title: "NVIDIA 发布 SOL-ExecBench 与 SoL-Pi 基准" })).entities.has("openai"), false);
 });
 
 test("subjectsCompatible is symmetric for equal-length and longer CJK-prefixed bilingual org stems", () => {
@@ -877,8 +1029,8 @@ test("subjectsCompatible is symmetric for equal-length and longer CJK-prefixed b
     discoveredAt: hoursAfter(1),
     sourceId: "s2",
   });
-  const sa = extractSignature(a);
-  const sb = extractSignature(b);
+  const sa = fixtureSig(a);
+  const sb = fixtureSig(b);
 
   assert.equal(hardConflictCheck(sa, sb).level, null, "CJK->EN bilingual org stem must not conflict");
   assert.equal(hardConflictCheck(sb, sa).level, null, "EN->CJK bilingual org stem must be symmetric");
@@ -896,12 +1048,12 @@ test("subjectsCompatible is symmetric for equal-length and longer CJK-prefixed b
     discoveredAt: hoursAfter(0),
     sourceId: "s1",
   });
-  const saLong = extractSignature(aLong);
+  const saLong = fixtureSig(aLong);
   assert.equal(hardConflictCheck(saLong, sb).level, null, "longer CJK-prefixed org stem must not conflict");
   assert.equal(hardConflictCheck(sb, saLong).level, null, "longer CJK-prefixed org stem must be symmetric");
 
   // Institutes of one name in two countries are two organizations, however each is written.
-  const institute = (id: string, subject: string) => extractSignature(makeItem({
+  const institute = (id: string, subject: string) => fixtureSig(makeItem({
     id, title: `${subject} 发布前沿模型评估框架`, factFrame: { subject, action: "发布", object: "前沿模型评估框架" },
   }));
   const british = [institute("uk-en", "UK AI Safety Institute"), institute("uk-the", "The UK AI Safety Institute"), institute("uk-zh", "英国 AI Safety Institute"), institute("uk-hant", "英國 AI Safety Institute")];
@@ -916,12 +1068,12 @@ test("subjectsCompatible is symmetric for equal-length and longer CJK-prefixed b
   assert.equal(hardConflictCheck(indiana!, indianaZh!).level, null);
   assert.equal(hardConflictCheck(indianaZh!, indiana!).level, null);
 
-  const distinctA = extractSignature(makeItem({
+  const distinctA = fixtureSig(makeItem({
     id: "dist-a",
     title: "Acme Labs launches Alpha Engine",
     factFrame: { subject: "Acme Labs", action: "发布", object: "Alpha Engine" },
   }));
-  const distinctB = extractSignature(makeItem({
+  const distinctB = fixtureSig(makeItem({
     id: "dist-b",
     title: "Beta Labs launches Alpha Engine",
     factFrame: { subject: "Beta Labs", action: "发布", object: "Alpha Engine" },
@@ -932,7 +1084,16 @@ test("subjectsCompatible is symmetric for equal-length and longer CJK-prefixed b
 
 test("signal filtering accepts P slots and excludes AD slots even when both occur in the input", () => {
   for (const [slot, allowed] of [["P:x", true], ["AD:x", false], ["PV:x", true], ["A:x", true], ["B:x", true], ["X:x", false]] as const) {
-    const sig = { ...extractSignature(makeItem({ id: "slot", title: "Signal" })), slotTokens: new Set([slot]) };
+    const sig = { ...fixtureSig(makeItem({ id: "slot", title: "Signal" })), slotTokens: new Set([slot]) };
     assert.equal(passesSignalPreFilter(sig, new Set(), new Set(), new Set([slot]), new Set()), allowed, slot);
   }
+});
+
+test("accounting industry pack recognizes institutions, named guidance and rolling source lists", () => {
+  const talent = extractSignature(makeItem({ id: "acc-a", title: "财政部印发会计人才体系建设实施方案" }), GROUPING_PACK);
+  const digital = extractSignature(makeItem({ id: "acc-b", title: "财政部印发关于加快推进会计数智化工作的指导意见" }), GROUPING_PACK);
+  assert.ok(talent.entities.has("mof"));
+  assert.equal(hardConflictCheck(talent, digital).level, "HARD_D");
+  assert.equal(isRollingUrl("https://www.nai.edu.cn/gyxy/xydt/xyxw.htm", GROUPING_PACK), true);
+  assert.equal(isRollingUrl("https://www.nai.edu.cn/info/1004/12345.htm", GROUPING_PACK), false);
 });

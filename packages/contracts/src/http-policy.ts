@@ -347,7 +347,7 @@ function compilePublicRoutes(): string[][] {
   const raw = [
     ...READER_PAGES.map((p) => p.path),
     ...MODULES.flatMap((m) => (m.pages ?? []).flatMap((p) => ("layout" in p ? p.pages : [p]))
-      .filter((p) => !p.gray && !p.admin)
+      .filter((p) => !p.gray && !p.admin && !p.bare)
       .map((p) => p.path)),
     ...(ENGLISH ? englishPages().map((p) => (p === "/" ? "en" : `en${p}`)) : []),
   ];

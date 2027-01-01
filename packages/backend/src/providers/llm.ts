@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { ModelPreset } from "@aihot/contracts/site-config";
 import { PRESETS } from "@aihot/site/models";
 import { credential, modelCallsEnabled } from "../config.ts";
+import { runtimeEnv } from "../runtime-config.ts";
 import { sha256 } from "../lib/ids.ts";
 import {
   assertAccepted, failureKind, logicalKeyFor, ModelOutputError, ModelUnavailableError, paidRequest, ProviderRejectedError, receiptState, rejectReceivedResponse,
@@ -36,11 +37,11 @@ export const MODELS: Record<string, ModelSpec> = {
   // Read from the environment at call time.
   default: {
     key: "default", service: "llm", baseUrlEnv: "LLM_BASE_URL", apiKeyEnv: "LLM_API_KEY",
-    get model() { return process.env.LLM_MODEL ?? ""; },
-    get extra() { return extraFromEnv(process.env.LLM_EXTRA_JSON); },
-    get reasoningTokens() { return reasoningTokensFromEnv(process.env.LLM_REASONING_TOKENS); },
-    get jsonMode() { return process.env.LLM_JSON_MODE !== "false"; },
-    get vision() { return process.env.LLM_VISION === "true"; },
+    get model() { return runtimeEnv("LLM_MODEL") ?? ""; },
+    get extra() { return extraFromEnv(runtimeEnv("LLM_EXTRA_JSON")); },
+    get reasoningTokens() { return reasoningTokensFromEnv(runtimeEnv("LLM_REASONING_TOKENS")); },
+    get jsonMode() { return runtimeEnv("LLM_JSON_MODE") !== "false"; },
+    get vision() { return runtimeEnv("LLM_VISION") === "true"; },
   },
   // The pack's named presets, each with its own address and key.
   ...Object.fromEntries(Object.entries(PRESETS).map(([key, preset]) => [key, { key, ...preset }])),

@@ -11,19 +11,18 @@ import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { sql, closeDb } from '@aihot/backend/db';
-import { config } from '@aihot/backend/config';
 import { installModules, type SitemapEntry } from '@aihot/backend/modules';
 import { loadDiscoveryEntries } from '@aihot/backend/publication/sitemap';
 import { submitIndexNow } from '@aihot/backend/operations/indexnow';
 
 const originalFetch = globalThis.fetch;
-const originalEnabled = config.indexNowSubmitEnabled;
-const originalKey = config.indexNowKey;
+const originalEnabled = process.env.INDEXNOW_SUBMIT_ENABLED;
+const originalKey = process.env.INDEXNOW_KEY;
 after(closeDb);
 afterEach(async () => {
   globalThis.fetch = originalFetch;
-  config.indexNowSubmitEnabled = originalEnabled;
-  config.indexNowKey = originalKey;
+  if (originalEnabled === undefined) delete process.env.INDEXNOW_SUBMIT_ENABLED; else process.env.INDEXNOW_SUBMIT_ENABLED = originalEnabled;
+  if (originalKey === undefined) delete process.env.INDEXNOW_KEY; else process.env.INDEXNOW_KEY = originalKey;
   installModules([]);
   await sql`DELETE FROM settings WHERE key = 'indexnow.watermark'`;
   await sql`DELETE FROM discovery_push_state WHERE key = 'indexnow.watermark'`;
@@ -31,8 +30,8 @@ afterEach(async () => {
 
 function capture(status = 200) {
   const batches: string[][] = [];
-  config.indexNowSubmitEnabled = true;
-  config.indexNowKey = '0123456789abcdef0123456789abcdef';
+  process.env.INDEXNOW_SUBMIT_ENABLED = 'true';
+  process.env.INDEXNOW_KEY = '0123456789abcdef0123456789abcdef';
   globalThis.fetch = async (url, init) => {
     assert.equal(String(url), 'https://api.indexnow.org/indexnow');
     batches.push(JSON.parse(String(init?.body)).urlList);
@@ -48,7 +47,7 @@ async function material(id: string, options: { source?: string; future?: boolean
     VALUES (${id},${source},${id},${`https://example.org/${id}`},'公开报道','2026-10-01','2026-10-01','2026-10-01','2026-10-01')`;
   await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,visible_after,updated_at,channel,category)
     VALUES (${id},${source},'公开报道','公开摘要',${`https://example.org/${id}`},'2026-10-01','2026-10-01','2026-10-01',true,true,true,
-      ${options.future ? '2100-01-01' : '2026-10-01'},'2026-10-01','news','ai-models')`;
+      ${options.future ? '2100-01-01' : '2026-10-01'},'2026-10-01','news','policy')`;
 }
 
 test('discovery dates follow page content and publication scope', async () => {
@@ -105,7 +104,7 @@ test('dry runs leave changes pending, corrections and disappeared URLs are submi
   const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id,title,created_at,updated_at) VALUES (${publicId},'事件','2026-10-01','2026-10-01') RETURNING id`;
   const [fact] = await sql<{ id: number }[]>`INSERT INTO facts (public_id,story_id,title) VALUES (${randomUUID()},${story!.id},'事实') RETURNING id`;
   for (const id of ['changed-story-item', 'changed-story-other']) await sql`INSERT INTO fact_articles (fact_id,article_id,role) VALUES (${fact!.id},${id},'primary')`;
-  config.indexNowSubmitEnabled = false;
+  process.env.INDEXNOW_SUBMIT_ENABLED = 'false';
   globalThis.fetch = async () => { throw new Error('dry run made a network request'); };
   assert.equal((await submitIndexNow()).status, 'disabled');
   assert.equal((await sql`SELECT 1 FROM discovery_push_state WHERE key='indexnow.watermark'`).length, 0);

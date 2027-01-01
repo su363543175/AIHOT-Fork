@@ -31,14 +31,14 @@ before(async () => {
     requests.push(id);
     return answer(id);
   }) as typeof fetch;
-  config.feishuContentPushEnabled = true;
+  process.env.FEISHU_CONTENT_PUSH_ENABLED = "true";
   await sql`INSERT INTO notify_targets (key, purpose, kind, config_ref, enabled)
     VALUES (${TARGET}, 'content', 'feishu_webhook', 'TEST_DELIVERY_WEBHOOK', true)`;
 });
 const realFetch = globalThis.fetch;
 after(async () => {
   globalThis.fetch = realFetch;
-  config.feishuContentPushEnabled = false;
+  process.env.FEISHU_CONTENT_PUSH_ENABLED = "false";
   await closeDb();
 });
 
@@ -55,9 +55,9 @@ const state = async (id: number) => (await sql<{ status: string; attempts: numbe
 test("disabled pushes and missing credentials leave the retry available without sending", async () => {
   const id = await delivery();
   const before = await state(id);
-  config.feishuContentPushEnabled = false;
+  process.env.FEISHU_CONTENT_PUSH_ENABLED = "false";
   try { await assert.rejects(resendDelivery(id), /disabled/); }
-  finally { config.feishuContentPushEnabled = true; }
+  finally { process.env.FEISHU_CONTENT_PUSH_ENABLED = "true"; }
   delete process.env.TEST_DELIVERY_WEBHOOK;
   try { await assert.rejects(resendDelivery(id), /webhook not configured/); }
   finally { process.env.TEST_DELIVERY_WEBHOOK = WEBHOOK; }
@@ -339,7 +339,7 @@ test("an independent selected source neither takes nor waits for the event's car
 async function digestOf(facts: number[], at: Date) {
   const id = await selectedItem();
   const [analysis] = await sql<{ id: number }[]>`INSERT INTO analyses (article_id, input_revision, origin, relevance, category, title_zh, summary_zh, score, selected, output)
-    VALUES (${id}, 1, 'rule', 'pass', 'ai-models', ${id}, '汇总', 80, true, ${sql.json({ scope: "composite" })}) RETURNING id`;
+    VALUES (${id}, 1, 'rule', 'pass', 'policy', ${id}, '汇总', 80, true, ${sql.json({ scope: "composite" })}) RETURNING id`;
   await sql`UPDATE publications SET analysis_id = ${analysis!.id}, discovered_at = ${at}, timeline_at = ${at} WHERE article_id = ${id}`;
   for (const fact of facts) await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact}, ${id}, 'mention')`;
   return id;
@@ -456,18 +456,25 @@ test("concurrent sibling claims reserve a target once, including the pending del
   assert.equal(requests.length - before, 1);
 });
 
-test("the Feishu report group receives each new current edition once and never selected articles", async () => {
+test("the Feishu report group receives one link card for each new current edition and never selected articles", async () => {
   const now = new Date("2026-11-19T11:00:00+08:00");
   const enabledAt = new Date(now.getTime() - 60_000);
   const old = new Date(now.getTime() - 120_000);
   const reportWebhook = "https://delivery.invalid/reports";
   const editions = { daily: dueDaily(now), weekly: dueWeekly(now), monthly: dueMonthly(now) } as const;
-  const calls: Array<{ url: string; title: string; links: string[]; text: string[]; bytes: number }> = [];
+  const calls: Array<{ url: string; title: string; links: string[]; text: string[]; buttons: string[]; bytes: number; body: string }> = [];
   const previousFetch = globalThis.fetch;
   let rejectNextReport = false;
   process.env.FEISHU_REPORT_WEBHOOK_URL = reportWebhook;
   await ensureContentTargets();
+  const [target] = await sql<{ key: string; kind: string; config_ref: string; enabled: boolean }[]>`
+    SELECT key, kind, config_ref, enabled FROM notify_targets WHERE key = 'feishu-app-reports'`;
+  assert.deepEqual({ ...target }, { key: "feishu-app-reports", kind: "feishu_webhook", config_ref: "FEISHU_REPORT_WEBHOOK_URL", enabled: false });
   await sql`UPDATE notify_targets SET enabled = true, enabled_at = ${enabledAt} WHERE key = ${FEISHU_REPORT_TARGET}`;
+  // A destination left from the retired report key stays in place and receives nothing.
+  await sql`INSERT INTO notify_targets (key, purpose, kind, config_ref, enabled, enabled_at)
+    VALUES ('feishu-reports', 'content', 'feishu_webhook', 'FEISHU_REPORT_WEBHOOK_URL', true, ${enabledAt})
+    ON CONFLICT (key) DO UPDATE SET enabled = true, config_ref = 'FEISHU_REPORT_WEBHOOK_URL', enabled_at = ${enabledAt}`;
   const content = { lead: { title: "The main story", leadParagraph: "The overview" } };
   const entry = (title: string) => ({ itemId: `${T}-${title}`, title, summary: `摘要：${title}`, sourceUrl: `https://example.com/${title}` });
   const story = entry("main");
@@ -485,41 +492,58 @@ test("the Feishu report group receives each new current edition once and never s
     VALUES ('daily', '2026-11-18', ${old}, ${now}, ${sql.json(content)}, ${now}, ${now})`;
 
   globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    if (url === WEBHOOK) return Response.json({ code: 0 });
+    assert.equal(url, reportWebhook);
     const body = String(init?.body);
-    const { card } = JSON.parse(body);
+    const { msg_type, card } = JSON.parse(body);
+    assert.equal(msg_type, "interactive");
     const elements = card.body?.elements ?? [];
-    calls.push({ url: String(input), title: card.header?.title.content,
+    calls.push({ url, title: card.header?.title.content,
       links: elements.flatMap((e: any) => (e.behaviors ?? []).map((b: any) => b.default_url)),
-      text: elements.flatMap((e: any) => e.tag === "div" ? [e.text.content] : []), bytes: Buffer.byteLength(body) });
+      text: elements.flatMap((e: any) => e.tag === "div" ? [e.text.content] : []),
+      buttons: elements.flatMap((e: any) => e.tag === "button" ? [e.text.content] : []),
+      bytes: Buffer.byteLength(body), body });
     const code = rejectNextReport ? 1 : 0;
     rejectNextReport = false;
     return Response.json({ code });
   }) as typeof fetch;
   try {
     await pushSelected(await selectedItem());
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.url, WEBHOOK);
-    calls.length = 0;
+    assert.equal(calls.length, 0);
     await Promise.all([pushDueReports(now), pushDueReports(now)]);
-    assert.deepEqual(calls.flatMap((c) => c.links).sort(), [
-      `${config.siteUrl}/monthly/${editions.monthly}`, `${config.siteUrl}/weekly/${editions.weekly}`,
-    ]);
+    await pushDueReports(now);
+    assert.equal(calls.length, 2, "weekly and monthly each send once");
+    for (const [kind, key, word] of [["weekly", editions.weekly, "周报"], ["monthly", editions.monthly, "月报"]] as const) {
+      const call = calls.find((c) => c.title.includes(word));
+      assert.ok(call, `${word} card exists`);
+      const link = `${config.siteUrl}/${kind}/${key}`;
+      assert.deepEqual(call.links, [link]);
+      assert.ok(call.text.join("\n").includes(`查看链接：${link}`));
+      assert.ok(call.buttons.includes(`查看本期${word}`));
+      assert.ok(call.bytes < 20_000);
+    }
+    assert.equal((await sql`SELECT 1 FROM deliveries WHERE target_key = 'feishu-reports'`).length, 0);
+    assert.equal((await sql`SELECT 1 FROM deliveries WHERE target_key = ${FEISHU_REPORT_TARGET} AND subject_kind = 'selected'`).length, 0);
+
     await sql`UPDATE reports SET created_at = ${now} WHERE kind = 'daily' AND key = ${editions.daily}`;
     rejectNextReport = true;
     await pushDueReports(now);
     await pushDueReports(now);
     assert.equal(calls.length, 3);
     const dailyCard = calls[2]!;
+    const dailyLink = `${config.siteUrl}/daily/${editions.daily}`;
     assert.match(dailyCard.title, /日报/);
-    assert.deepEqual(dailyCard.links, [story.sourceUrl, pick.sourceUrl, flash.sourceUrl, `${config.siteUrl}/daily/${editions.daily}`]);
-    for (const item of [story, flash, pick]) assert.match(dailyCard.text.join("\n"), new RegExp(item.summary));
-    assert.doesNotMatch(dailyCard.text.join("\n"), /removed/);
-    assert.ok(calls.every((c) => c.url === reportWebhook));
+    assert.deepEqual(dailyCard.links, [dailyLink]);
+    assert.ok(dailyCard.text.join("\n").includes(dailyLink));
+    assert.ok(dailyCard.buttons.includes("查看本期日报"));
+    assert.doesNotMatch(dailyCard.body, /example\.com\/main|摘要：/);
     const [failed] = await sql<{ id: number; status: string }[]>`SELECT id, status FROM deliveries
       WHERE target_key = ${FEISHU_REPORT_TARGET} AND dedupe_key = ${`report:daily:${editions.daily}`}`;
     assert.equal(failed!.status, "failed");
     assert.equal((await resendDelivery(failed!.id)).status, "sent");
-    assert.deepEqual(calls[3], dailyCard);
+    assert.deepEqual(JSON.parse(calls[3]!.body), JSON.parse(dailyCard.body));
+    assert.deepEqual(calls[3]!.links, [dailyLink]);
 
     const nextDay = new Date(now.getTime() + 86_400_000);
     const entries = Array.from({ length: 22 }, (_, i) => ({ ...entry(`news-${i}`),
@@ -527,40 +551,79 @@ test("the Feishu report group receives each new current edition once and never s
     await sql`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at, created_at)
       VALUES ('daily', ${dueDaily(nextDay)}, ${now}, ${nextDay}, ${sql.json({ sections: [{ label: "要闻", items: entries.slice(0, 12) }], flashes: entries.slice(12) })}, ${nextDay}, ${nextDay})`;
     calls.length = 0;
-    rejectNextReport = true;
     await Promise.all([pushDueReports(nextDay), pushDueReports(nextDay)]);
     await pushDueReports(nextDay);
-    assert.ok(calls.length > 1, "a long issue is split into cards");
-    assert.ok(calls.every((c) => c.url === reportWebhook && c.bytes <= 20_000));
-    const fullDailyUrl = `${config.siteUrl}/daily/${dueDaily(nextDay)}`;
-    assert.ok(calls.every((c) => c.links.at(-1) === fullDailyUrl));
-    assert.deepEqual(calls.flatMap((c) => c.links.slice(0, -1)), entries.map((item) => item.sourceUrl));
+    assert.equal(calls.length, 1, "a long issue stays one link card");
+    assert.deepEqual(calls[0]!.links, [`${config.siteUrl}/daily/${dueDaily(nextDay)}`]);
+    assert.ok(calls[0]!.bytes < 20_000);
+    assert.doesNotMatch(calls[0]!.body, /news-0|example\.com/);
 
-    // Recreate a worker stopping on its first card, before it can claim the remaining cards.
-    const splitSubject = `daily:${dueDaily(nextDay)}`;
-    const remainingCards = calls.slice(1);
-    const [interrupted] = await sql<{ id: number }[]>`UPDATE deliveries SET status = 'sending', sent_at = NULL,
-      updated_at = now() - interval '16 minutes'
-      WHERE target_key = ${FEISHU_REPORT_TARGET} AND dedupe_key = ${`report:${splitSubject}:part:1`} AND status = 'failed' RETURNING id`;
-    await sql`DELETE FROM deliveries WHERE target_key = ${FEISHU_REPORT_TARGET} AND subject_kind = 'report'
-      AND subject_id LIKE ${`${splitSubject}:part:%`} AND id <> ${interrupted!.id}`;
-    calls.length = 0;
+    await sql`UPDATE reports SET content = ${sql.json(content)}, revision = revision + 1, generated_at = ${new Date(nextDay.getTime() + 60_000)}
+      WHERE kind = 'daily' AND key = ${dueDaily(nextDay)}`;
     await pushDueReports(nextDay);
-    assert.equal(calls.length, 0);
+    assert.equal(calls.length, 1, "a revised edition is not sent again");
+    assert.ok(calls.every((c) => !c.links.some((link) => link.includes("2026-11-18"))));
+  } finally {
+    globalThis.fetch = previousFetch;
+    delete process.env.FEISHU_REPORT_WEBHOOK_URL;
+  }
+});
+
+test("report pushes honor the valve, surface missing config and never retry an in-doubt send", async () => {
+  const now = new Date("2026-11-25T11:00:00+08:00");
+  const enabledAt = new Date(now.getTime() - 60_000);
+  const reportWebhook = "https://delivery.invalid/reports";
+  const reportKey = dueDaily(now);
+  const content = { lead: { title: "The main story", leadParagraph: "The overview" } };
+  const previousFetch = globalThis.fetch;
+  let requests = 0;
+  let failNetwork = false;
+  process.env.FEISHU_REPORT_WEBHOOK_URL = reportWebhook;
+  await sql`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at, created_at)
+    VALUES ('daily', ${reportKey}, ${now}, ${now}, ${sql.json(content)}, ${now}, ${now})`;
+  await sql`UPDATE notify_targets SET enabled = true, enabled_at = ${enabledAt} WHERE key = ${FEISHU_REPORT_TARGET}`;
+  globalThis.fetch = (async (input, init) => {
+    assert.equal(String(input), reportWebhook);
+    requests += 1;
+    const { msg_type, card } = JSON.parse(String(init?.body));
+    assert.equal(msg_type, "interactive");
+    assert.equal(card.body?.elements?.length, 2);
+    if (failNetwork) throw new Error("connection lost");
+    return Response.json({ code: 0 });
+  }) as typeof fetch;
+  try {
+    process.env.FEISHU_CONTENT_PUSH_ENABLED = "false";
+    try {
+      const skipped = await deliverContent({ subjectKind: "report", subjectId: "daily:2026-11-24",
+        dedupeKey: "report:daily:2026-11-24", contentAt: now, card: { test: true } });
+      assert.deepEqual(skipped, [{ target: FEISHU_REPORT_TARGET, status: "skipped" }]);
+      assert.equal(requests, 0);
+    } finally { process.env.FEISHU_CONTENT_PUSH_ENABLED = "true"; }
+
+    delete process.env.FEISHU_REPORT_WEBHOOK_URL;
+    try {
+      const failed = await deliverContent({ subjectKind: "report", subjectId: "daily:2026-11-23",
+        dedupeKey: "report:daily:2026-11-23", contentAt: now, card: { test: true } });
+      assert.deepEqual(failed, [{ target: FEISHU_REPORT_TARGET, status: "failed" }]);
+      const [row] = await sql<{ response: string }[]>`SELECT response FROM deliveries
+        WHERE target_key = ${FEISHU_REPORT_TARGET} AND dedupe_key = 'report:daily:2026-11-23'`;
+      assert.equal(row!.response, "webhook not configured");
+      assert.equal(requests, 0);
+    } finally { process.env.FEISHU_REPORT_WEBHOOK_URL = reportWebhook; }
+
+    failNetwork = true;
+    await pushDueReports(now);
+    assert.equal(requests, 1);
+    const [unknown] = await sql<{ id: number; status: string }[]>`SELECT id, status FROM deliveries
+      WHERE target_key = ${FEISHU_REPORT_TARGET} AND dedupe_key = ${`report:daily:${reportKey}`}`;
+    assert.equal(unknown!.status, "unknown");
+    await pushDueReports(now);
+    assert.equal(requests, 1, "an in-doubt report is not retried automatically");
+
+    const [stale] = await sql<{ id: number }[]>`INSERT INTO deliveries (target_key, subject_kind, subject_id, dedupe_key, status, updated_at)
+      VALUES (${FEISHU_REPORT_TARGET}, 'report', 'daily:stale', ${`${T}-stale`}, 'sending', now() - interval '16 minutes') RETURNING id`;
     await markStaleDeliveries();
-    const [stale] = await sql<{ status: string }[]>`SELECT status FROM deliveries WHERE id = ${interrupted!.id}`;
-    assert.equal(stale!.status, "unknown");
-    await pushDueReports(nextDay);
-    await pushDueReports(nextDay);
-    assert.deepEqual(calls, remainingCards);
-
-    const quietDay = new Date(nextDay.getTime() + 86_400_000);
-    await sql`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at, created_at)
-      VALUES ('daily', ${dueDaily(quietDay)}, ${nextDay}, ${quietDay}, ${sql.json(content)}, ${quietDay}, ${quietDay})`;
-    calls.length = 0;
-    await pushDueReports(quietDay);
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0]!.links, [`${config.siteUrl}/daily/${dueDaily(quietDay)}`]);
+    assert.equal((await state(stale!.id)).status, "unknown");
   } finally {
     globalThis.fetch = previousFetch;
     delete process.env.FEISHU_REPORT_WEBHOOK_URL;

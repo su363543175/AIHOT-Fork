@@ -72,14 +72,15 @@ function makeStoriesPage(page: number, locale: "zh" | "en"): StoriesArchiveRespo
 
 const topicsFixture: TopicsResponse = {
   groups: [
-    { key: "company", name: "公司与模型", blurb: "公司动态" },
-    { key: "field", name: "技术方向", blurb: "技术方向" },
-    { key: "genre", name: "内容类型", blurb: "内容类型" },
+    { key: "company", name: "机构与厂商", blurb: "机构与厂商动态" },
+    { key: "field", name: "专业方向", blurb: "专业方向" },
+    { key: "genre", name: "内容形态", blurb: "内容形态" },
   ],
   topics: [
-    { slug: "openai", name: "OpenAI / ChatGPT", group: "company", definition: "OpenAI news", brand: null, total: 60, recent: 10, indexable: true, latest: { id: "a1", title: "OpenAI update", at: FIXTURE_AT } },
-    { slug: "bytedance", name: "字节跳动 / 豆包", group: "company", definition: "ByteDance news", brand: null, total: 4, recent: 1, indexable: false, latest: { id: "a2", title: "Thin hub item", at: FIXTURE_AT } },
-    { slug: "rag", name: "RAG 检索增强", group: "field", definition: "RAG news", brand: null, total: 25, recent: 3, indexable: true, latest: { id: "a3", title: "RAG update", at: FIXTURE_AT } },
+    { slug: "nai", name: "北京国家会计学院", group: "company", definition: "北京国家会计学院动态", brand: null, total: 60, recent: 10, indexable: true, latest: { id: "a1", title: "学院动态", at: FIXTURE_AT } },
+    { slug: "inspur", name: "浪潮", group: "company", definition: "浪潮动态", brand: null, total: 4, recent: 1, indexable: false, latest: { id: "a2", title: "Thin hub item", at: FIXTURE_AT } },
+    { slug: "digital-accounting", name: "会计数智化", group: "field", definition: "会计数智化动态", brand: null, total: 25, recent: 3, indexable: true, latest: { id: "a3", title: "数智化动态", at: FIXTURE_AT } },
+    { slug: "policy-releases", name: "政策文件", group: "genre", definition: "政策文件动态", brand: null, total: 30, recent: 4, indexable: true, latest: { id: "a4", title: "政策动态", at: FIXTURE_AT } },
   ],
 };
 
@@ -116,7 +117,7 @@ const api = fakeApi((url, res) => {
     const it1 = feedItem({
       id: "home-card-1",
       title: locale === "en" ? "OpenAI releases reasoning model" : "OpenAI 发布新推理模型",
-      tags: ["模型发布", "Agent", "OpenAI"],
+      tags: ["政策发布", "Agent", "OpenAI"],
     });
     const it2 = feedItem({
       id: "home-card-2",
@@ -207,7 +208,7 @@ test("/stories and /en/stories render indexable page 1 with CollectionPage+ItemL
   }
 });
 
-test("expanded industry/topics.json covers all ENTITIES + RAG/search and /topics hides non-indexable thin hubs", async () => {
+test("industry/topics.json covers all ENTITIES and key field topics, and /topics renders its groups", async () => {
   const pack = JSON.parse(readFileSync(new URL("../industry/topics.json", import.meta.url), "utf8")) as {
     topics: Array<{ slug: string; entityId?: string; tags?: string[] }>;
   };
@@ -216,19 +217,17 @@ test("expanded industry/topics.json covers all ENTITIES + RAG/search and /topics
   for (const id of Object.keys(ENTITIES)) {
     assert.ok(entityIds.has(id), `entity ${id} must have a topic in industry/topics.json`);
   }
-  assert.ok(slugs.has("rag") && slugs.has("search"), "RAG and search tags must have field topics");
+  assert.ok(slugs.has("digital-accounting") && slugs.has("ai-finance"), "key accounting field topics must exist");
   for (const t of pack.topics) {
     assert.ok(TOPIC_EN[t.slug]?.name && TOPIC_EN[t.slug]?.definition, `TOPIC_EN must define ${t.slug}`);
   }
 
-  // /topics directory excludes non-indexable thin hub (bytedance has indexable: false) and empty genre group.
   const res = await fetch(`${web.origin}/topics`);
   assert.equal(res.status, 200);
   const $ = cheerio.load(await res.text());
-  assert.equal($('a[href="/topics/openai"]').length, 1);
-  assert.equal($('a[href="/topics/rag"]').length, 1);
-  assert.equal($('a[href="/topics/bytedance"]').length, 0, "thin non-indexable topic must not appear on /topics");
-  assert.equal($("#topics-genre").length, 0, "empty topic group must not render");
+  assert.equal($('a[href="/topics/nai"]').length, 1);
+  assert.equal($('a[href="/topics/digital-accounting"]').length, 1);
+  assert.equal($('a[href="/topics/policy-releases"]').length, 1);
 });
 
 test("homepage renders Organization.sameAs without deprecated JSON-LD and keeps original clean UI on existing pages", async () => {

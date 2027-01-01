@@ -1,6 +1,6 @@
 # 信源
 
-首次启动时，`industry/sources.json` 里的示范信源会被导入；日常新增、预览、试抓、改频率与启停通过 `packages/backend/src/admin/sources.ts` 导出的后端函数（`previewSource`、`createSource`、`updateSource`、`fetchNow`、`listSources`）操作。
+首次启动时，`industry/sources.json` 里的示范信源会被导入；日常新增、预览、试抓、改频率与启停可以在后台“信源”页（`/admin/sources`，登录入口 `/admin/login`，凭据与部署说明见 [部署文档](deploy.md#后台管理登录环境配置信源)）操作，也可以继续通过 `packages/backend/src/admin/sources.ts` 导出的后端函数（`previewSource`、`createSource`、`updateSource`、`fetchNow`、`listSources`）操作。
 
 ## 六种信源
 
@@ -205,10 +205,19 @@ http.createServer((req, res) => {
 ### mp_account
 
 ```json
-{ "ghid": "gh_xxxxxxxx", "nickname": "公众号名称" }
+{ "biz": "MjM5MjUwNjk2NQ==", "ghid": "gh_xxxxxxxx", "nickname": "公众号名称" }
 ```
 
-`ghid` 填公众号原始 ID，`nickname` 填公众号名称。创建信源后，由外部采集工具通过[外部推送接口](#外部推送接口)提交新文章，`sourceId` 填已创建的信源 ID。公众号更新频率由外部工具控制。
+公众号信源有两种内容来源，可并存：
+
+**站内采集（wxfeed 模块，推荐）。** 后台「信源」页选「微信公众号」，粘贴该号任意一篇文章的链接点「解析」：长链直接取 `__biz`，短链会抓一次文章页取原始 ID 和昵称（拿不到 `__biz` 时会提示改用长链）；解析结果回填 `biz` / `ghid` / `nickname`，确认无误再保存。采集通道是微信读书 Web（`weread.qq.com`）：
+
+- 需要在「环境配置」里保存**微信读书 Cookie**（浏览器登录 weread.qq.com 后，从 `/api/mp/cover` 请求的 Request Headers 复制完整 Cookie；管理页保存值优先于 `WEREAD_COOKIE` 环境变量），并打开 `WXFEED_COLLECT_ENABLED`。
+- 定时任务每 20 分钟取每个信源的**最新一篇文章**（历史文章无法回补：微信读书的文章列表接口已被服务端封禁），连同正文（`#js_content`，清洗后入库）一起走统一的入库、判重、精选流程；正文的站内展示仍由信源的 `site_fulltext` 控制，默认关闭。
+- Cookie 失效（采集报 `-2012` / `-2041`）时在「环境配置」里重新保存一份；后台「立即抓取」由 wxfeed 模块执行，不受 `COLLECT_ENABLED` 管辖。
+- 风险提示：这是个人账号的登录态，用小号；微信读书已明确打击第三方爬取，不要把这套通道做成对外服务。
+
+**外部推送（原方式）。** 由外部采集工具通过[外部推送接口](#外部推送接口)提交新文章，`sourceId` 填已创建的信源 ID。公众号更新频率由外部工具控制。
 
 ## 分级、参与方式与全文
 

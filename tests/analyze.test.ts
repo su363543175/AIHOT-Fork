@@ -108,35 +108,35 @@ const provider = await stub(async (_hit, req) => {
   }
   if (step === "understand") {
     if (marker === "SENSITIVE") return new Reply(400, { contentFilter: [{ level: 1, role: "user" }], error: { code: "1301", message: "系统检测到输入或生成内容可能包含不安全或敏感内容" } });
-    return answer({ itemType: "model_release", authorRole: "principal", ...(marker === "CLEAR" ? { tags: ["模型发布", "开源", "Agent", "不存在的标签"] } : {}), editorialJudgment: `理由 ${marker}`, titleZh: `理解标题 ${marker}`, summaryZh: `理解摘要 ${marker}。第二句补充一个关键数字。` });
+    return answer({ itemType: "policy_release", authorRole: "principal", ...(marker === "CLEAR" ? { tags: ["政策发布", "开源", "Agent", "不存在的标签"] } : {}), editorialJudgment: `理由 ${marker}`, titleZh: `理解标题 ${marker}`, summaryZh: `理解摘要 ${marker}。第二句补充一个关键数字。` });
   }
   if (step === "structure") {
     if (marker === "BAD_STRUCT") return answer("invalid output");
-    return answer({ category: "ai-models", tags: ["模型发布", "推理"], subjects: ["anthropic", "unknown-co"], scope: "single", fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "模型", occurredAt: null, evidence: "a lab released a model", conditions: [] } });
+    return answer({ category: "policy", tags: ["政策发布", "会计数智化"], subjects: ["ztccloud", "unknown-co"], scope: "single", fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "政策", occurredAt: null, evidence: "a lab released a model", conditions: [] } });
   }
   if (step === "structure_summarize") {
     if (marker === "DOUBLED") {
-      return answer({ category: "ai-products", tags: ["产品更新"], subjects: [], scope: "single", fact: null, titleZh: `速度快 17 17 倍 ${marker}`, summaryZh: `${marker} 快 17 倍。第二句补充影响。` });
+      return answer({ category: "products", tags: ["工具产品"], subjects: [], scope: "single", fact: null, titleZh: `速度快 17 17 倍 ${marker}`, summaryZh: `${marker} 快 17 倍。第二句补充影响。` });
     }
     if (marker === "BAD_MERGED_KEY") {
       return answer({
-        category: "ai-models", tags: ["模型发布"], subjects: [], scope: "single", fact: null,
+        category: "policy", tags: ["政策发布"], subjects: [], scope: "single", fact: null,
         title_zh: "漂移键名标题", summary_zh: "漂移键名摘要。",
       });
     }
     // What the backup wrote for a short post on the merged prompt (2026-12-10 replay): the post left in English.
     if (marker === "OUTAGE_SHORT") {
-      return answer({ category: "ai-products", tags: ["产品更新"], subjects: [], scope: "single", fact: null, titleZh: "邀请观看直播", summaryZh: "the debate continues! come hang with us OUTAGE_SHORT" });
+      return answer({ category: "products", tags: ["工具产品"], subjects: [], scope: "single", fact: null, titleZh: "邀请观看直播", summaryZh: "the debate continues! come hang with us OUTAGE_SHORT" });
     }
     if (marker === "BAD_MERGED_EMPTY") {
       return answer({
-        category: "ai-models", tags: ["模型发布"], subjects: [], scope: "single", fact: null,
+        category: "policy", tags: ["政策发布"], subjects: [], scope: "single", fact: null,
         titleZh: "   ", summaryZh: null,
       });
     }
     return answer({
-      category: "ai-models", tags: ["模型发布", "推理"], subjects: ["anthropic", "unknown-co"], scope: "single",
-      fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "模型", occurredAt: null, evidence: "a lab released a model", conditions: [] },
+      category: "policy", tags: ["政策发布", "会计数智化"], subjects: ["ztccloud", "unknown-co"], scope: "single",
+      fact: { title: `事实 ${marker}`, subject: "某公司", action: "发布", object: "政策", occurredAt: null, evidence: "a lab released a model", conditions: [] },
       titleZh: `合并摘要标题 ${marker}`,
       summaryZh: `合并摘要 ${marker}。第二句补充影响。`,
     });
@@ -182,11 +182,11 @@ test("a selected item: prefilter, two scores, the content understanding and the 
   assert.deepEqual([res!.output!.selected, res!.output!.score], [true, T1 + 1], `${T1 + 3} + ${T1 - 1} >= 2 × ${T1}; the mean is shown`);
   assert.deepEqual(calls("CLEAR").sort(), ["prefilter", "score", "score", "structure", "understand"]);
   const r = await row(id);
-  assert.deepEqual([r.title_zh, r.reason_zh, r.category, r.receipt_ids.length], ["理解标题 CLEAR", "理由 CLEAR", "ai-models", 5]);
+  assert.deepEqual([r.title_zh, r.reason_zh, r.category, r.receipt_ids.length], ["理解标题 CLEAR", "理由 CLEAR", "policy", 5]);
   // Failure case: the writer's independent labels contradict the structural category.
-  assert.deepEqual(r.tags, ["模型发布", "推理", "Anthropic"], "category and tags come from the same structural judgement, plus the verified subject tag");
-  assert.deepEqual(r.subjects, ["anthropic"]);
-  assert.deepEqual([r.output.writer, r.output.itemType, r.output.prefilter.label, r.output.fact.title], ["understand", "model_release", "PASS", "事实 CLEAR"]);
+  assert.deepEqual(r.tags, ["政策发布", "会计数智化", "中兴新云"], "category and tags come from the same structural judgement, plus the verified subject tag");
+  assert.deepEqual(r.subjects, ["ztccloud"]);
+  assert.deepEqual([r.output.writer, r.output.itemType, r.output.prefilter.label, r.output.fact.title], ["understand", "policy_release", "PASS", "事实 CLEAR"]);
   assert.equal(r.output.scope, "single");
   assert.equal(r.output.fact.evidence, "a lab released a model");
   const score = requests.find((q) => q.marker === "CLEAR" && q.step === "score")!;
@@ -258,7 +258,7 @@ test("a mend that changes another number leaves the first copy, listed for a day
   assert.deepEqual([finding.level, finding.agentOnly], ["later", true]);
   assert.match(finding.detail!, /标题里的“2000 亿”/);
   assert.equal(await listed(Date.now() + 25 * 3600_000), undefined, "gone with the day");
-  await overrideFields(id, { fields: { category: "ai-products" }, reason: "分类不对", version: 0 }, "test");
+  await overrideFields(id, { fields: { category: "products" }, reason: "分类不对", version: 0 }, "test");
   assert.ok(await listed(), "a correction of something else leaves it listed");
   await overrideFields(id, { fields: { title: "200 亿美元融资受阻" }, reason: "数字写错", version: 1 }, "test");
   assert.equal(await listed(), undefined, "gone once corrected");
@@ -287,7 +287,7 @@ test("structure retains head and tail grounded conditions, rejects omitted middl
     { text: "无限免费", quote: "Unlimited free access for everyone." },
     { text: "被省略的中段句子", quote: "This middle detail was omitted." },
   ] };
-  const base = { category: "ai-models", tags: [], subjects: [], fact: frame };
+  const base = { category: "policy", tags: [], subjects: [], fact: frame };
   const out = normalizeStructure(StructureSchema.parse(base), input);
   const material = buildMaterial(input);
   assert.ok(material.includes("Preview is free for Pro users until October 10."), "opening head condition reaches the model");
@@ -322,7 +322,7 @@ test("unselected items skip understand_article, merge structure+summary on a sha
   const nearRow = await row(nearId);
   assert.equal(nearRow.receipt_ids.length, 4, "merged receipt is recorded once, not duplicated");
   assert.equal(nearRow.output.writer, "summarize");
-  assert.deepEqual(nearRow.tags, ["模型发布", "推理", "Anthropic"], "merged call still produces grounded structure tags");
+  assert.deepEqual(nearRow.tags, ["政策发布", "会计数智化", "中兴新云"], "merged call still produces grounded structure tags");
 
   // Out-of-band clearly low score: early-stops after 1 score call + 1 merged structure_summarize call (3 receipts total).
   const earlyLowId = await article("EARLY_LOW");
@@ -383,7 +383,7 @@ test("in a DeepSeek outage the backup's merged answer keeps its structure; a sho
     assert.deepEqual([post!.output!.selected, post!.output!.titleZh, post!.output!.summaryZh], [false, "翻译标题 OUTAGE_SHORT", "翻译摘要 OUTAGE_SHORT。第二句补充影响。"]);
     assert.deepEqual(calls("OUTAGE_SHORT").sort(), ["prefilter", "score", "structure_summarize", "structure_summarize", "summarize"], "the rewrite goes to the backup, not the failing primary again");
     const r = await row(postId);
-    assert.deepEqual([r.category, r.receipt_ids.length], ["ai-products", 4], "the backup's structure stays, with the short-post copy's receipt beside it");
+    assert.deepEqual([r.category, r.receipt_ids.length], ["products", 4], "the backup's structure stays, with the short-post copy's receipt beside it");
     const summarize = requests.find((q) => q.marker === "OUTAGE_SHORT" && q.step === "summarize")!;
     assert.equal(summarize.user, buildShortTweetPrompt(translateInputOf((await loadAnalyzeInput(postId))!)), "the short-post prompt, not the article one");
 
@@ -468,12 +468,12 @@ test("a short post in Chinese is its own copy; a content-filter refusal is trans
 });
 
 test("guards: a company the input does not name is not written in; long summaries are cut at sentences", () => {
-  const input = { title: "某实验室发布新模型", text: "某实验室发布了一个新模型，参数规模和价格都有说明。", sourceKind: "rss" };
-  const guarded = enforceIdentity(input, { titleZh: "OpenAI 发布新模型", summaryZh: "某实验室发布新模型。" });
-  assert.deepEqual([guarded.titleZh, guarded.summaryZh, guarded.identityGuard.outcome], ["某实验室发布新模型", "某实验室发布新模型。", "fallback"]);
-  // The identity lexicon: a Chinese rendering of a company the input names in English is no invention.
-  const alibaba = { title: "Alibaba ships a new coding model", text: "Alibaba released a coding model with pricing details.", sourceKind: "rss" };
-  assert.equal(enforceIdentity(alibaba, { titleZh: "阿里巴巴发布编程模型", summaryZh: "阿里巴巴发布了编程模型并公布价格。" }).identityGuard.outcome, "pass");
+  const input = { title: "某机构发布新政策", text: "某机构发布了一项新政策，适用范围和实施时间都有说明。", sourceKind: "rss" };
+  const guarded = enforceIdentity(input, { titleZh: "中兴新云发布新政策", summaryZh: "某机构发布新政策。" });
+  assert.deepEqual([guarded.titleZh, guarded.summaryZh, guarded.identityGuard.outcome], ["某机构发布新政策", "某机构发布新政策。", "fallback"]);
+  // The identity lexicon: a Chinese rendering of an institution the input names in English is no invention.
+  const mof = { title: "Ministry of Finance issues new accounting guidance", text: "The Ministry of Finance released guidance with implementation details.", sourceKind: "rss" };
+  assert.equal(enforceIdentity(mof, { titleZh: "财政部发布新会计政策", summaryZh: "财政部发布了新政策并明确实施细节。" }).identityGuard.outcome, "pass");
   const long = "第一句交代了谁做了什么以及关键结果，这一句本身已经足够说明核心事件的来龙去脉。".repeat(3) + "第二句补充数字。".repeat(20);
   assert.ok(compactAnswerFirstSummary(long).length <= 190);
   // A short first sentence and a long second one: the card once ended "…可连接 Google Ads 和 Meta 账号在 Google。".
@@ -596,8 +596,8 @@ const shutdownProvider = await stub(async (_hit, request) => {
   if (step === "understand" && active.writingAnswer) { active.writingAsked!.open(); await active.writingAnswer.promise; }
   const content = step === "prefilter" ? { label: "PASS", reason: "AI model release" }
     : step === "score" ? { attentionScore: SELECTING_SCORE }
-      : step === "structure" ? { category: "ai-models", tags: ["模型发布"], subjects: [], fact: { title: "新模型发布" } }
-        : { itemType: "model_release", authorRole: "principal", tags: ["模型发布"], editorialJudgment: "模型有明确的能力提升", titleZh: `新模型发布 ${T}`, summaryZh: "模型发布并提供了评测和价格。" };
+      : step === "structure" ? { category: "policy", tags: ["政策发布"], subjects: [], fact: { title: "新模型发布" } }
+        : { itemType: "policy_release", authorRole: "principal", tags: ["政策发布"], editorialJudgment: "模型有明确的能力提升", titleZh: `新模型发布 ${T}`, summaryZh: "模型发布并提供了评测和价格。" };
   return { id: `stub-${active.calls.length}`, choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
 });
 const children = new Set<ReturnType<typeof spawn>>();
@@ -723,7 +723,7 @@ test("an unresolved current identity rejects without falling back to summarize o
 });
 
 const missingArticle = (changes: Partial<AnalyzeInputArticle> = {}): AnalyzeInputArticle => ({
-  id: `missing-${tag()}`, revision: 1, title: "模型发布", url: "https://example.org/news", author: null,
+  id: `missing-${tag()}`, revision: 1, title: "政策发布", url: "https://example.org/news", author: null,
   publishedAt: new Date("2026-10-02T00:00:00Z"), bodyStatus: "unconfirmed", bodyText: null,
   excerpt: null, media: [], xPost: null,
   source: { name: "Fixture", kind: "rss", tier: "T1", firstParty: true }, ...changes,

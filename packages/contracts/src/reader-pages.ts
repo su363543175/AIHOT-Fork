@@ -71,12 +71,12 @@ export const READER_PAGES: readonly ReaderPage[] = [
 
 let registered: readonly string[] | null = null;
 
-/** Every public page registered on this site (the engine's and the installed modules' non-gray, non-admin pages). */
+/** Every public page registered on this site (the engine's and the installed modules' non-gray, non-admin, non-bare pages). */
 export function registeredPages(): readonly string[] {
   registered ??= [
     ...READER_PAGES.map((p) => `/${p.path}`),
     ...MODULES.flatMap((m) => (m.pages ?? []).flatMap((p) => ("layout" in p ? p.pages : [p]))
-      .filter((p) => !p.gray && !p.admin)
+      .filter((p) => !p.gray && !p.admin && !p.bare)
       .map((p) => `/${p.path}`)),
   ];
   return registered;
@@ -84,7 +84,7 @@ export function registeredPages(): readonly string[] {
 
 /** Whether a pathname matches a top-level module feature page (used by feedback classification). */
 export function isModulePagePath(pathname: string): boolean {
-  return MODULES.some((m) => m.pages?.some((p) => "path" in p && `/${p.path}` === pathname));
+  return MODULES.some((m) => m.pages?.some((p) => "path" in p && !p.bare && !p.gray && !p.admin && `/${p.path}` === pathname));
 }
 
 /** Whether a public page path (without /en, query or hash) is registered on this site. */
@@ -103,7 +103,7 @@ export function englishPages(): readonly string[] {
   english ??= [
     ...READER_PAGES.filter((p) => !p.chineseOnly).map((p) => `/${p.path}`),
     ...MODULES.flatMap((m) => (m.pages ?? []).flatMap((p) => ("layout" in p ? p.pages : [p]))
-      .filter((p) => (m.en || p.en) && !p.gray && !p.admin)
+      .filter((p) => (m.en || p.en) && !p.gray && !p.admin && !p.bare)
       .map((p) => `/${p.path}`)),
   ];
   return english;

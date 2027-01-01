@@ -1,6 +1,7 @@
 // Collection run for one source: fetch listing → filter → store material → enqueue processing.
 // A failed fetch never advances the success cursor; the source's health reflects consecutive failures.
 import { ALERTS } from "@aihot/site";
+import { runtimeEnv } from "../runtime-config.ts";
 import { forEachConcurrent, HttpStatusError } from "../lib/http-fetch.ts";
 import { sql, type Db } from "../db.ts";
 import { fillScheduledPublications, FUTURE_TOLERANCE_MS, resolveMaterialIdentity, reuseExternalMaterialIdentities, STALE_ON_DISCOVERY_MS, upsertMaterial } from "../content/materials.ts";
@@ -369,7 +370,7 @@ function unchangedHeartbeatMs(source: Pick<SourceRow, "interval_minutes" | "part
   const hotGraceMs = Math.max(intervalMs * 3, 90 * 60_000);
   const hotLimitMs = Math.min(6 * HOUR_MS, Math.max(0, hotGraceMs - intervalMs - HEARTBEAT_JITTER_MS));
   if (source.participation_mode !== "editorial") return hotLimitMs;
-  const quietMin = Math.min(Number(process.env.ALERT_QUIET_MINUTES || ALERTS.quietMinutes), 1440);
+  const quietMin = Math.min(Number(runtimeEnv("ALERT_QUIET_MINUTES") || ALERTS.quietMinutes), 1440);
   const quietMs = (Number.isFinite(quietMin) && quietMin > 0 ? quietMin : ALERTS.quietMinutes) * 60_000;
   const editorialLimitMs = Math.max(0, quietMs - intervalMs - HEARTBEAT_JITTER_MS);
   return Math.min(hotLimitMs, editorialLimitMs);

@@ -1,10 +1,10 @@
 # docker compose up -d --build     → http://localhost:3000
 # docker compose --profile https up -d --build   → HTTPS for SITE_DOMAIN through Caddy
-name: aihot
+name: accnews
 
 x-app: &app
   build: .
-  image: aihot-app
+  image: accnews-app
   restart: unless-stopped
 
 x-backend: &backend
@@ -32,6 +32,8 @@ services:
       POSTGRES_DB: aihot
     volumes:
       - db:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aihot -d aihot"]
       interval: 5s
@@ -53,6 +55,10 @@ services:
       API_PORT: "3000"
       SITE_URL: ${SITE_URL:-http://localhost:3000}
       AIHOT_RELEASE: ${AIHOT_RELEASE:-}
+    volumes:
+      - data:/data
+      # 后台“环境配置”保存重启类参数时写回 .env；宿主机 .env 需对容器内 node 用户（uid 1000）可写。
+      - ./.env:/app/.env
     ports:
       - "${PORT:-3000}:3000"
     depends_on:

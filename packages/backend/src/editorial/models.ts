@@ -7,6 +7,7 @@ import { DEFAULTS } from "@aihot/site/models";
 import { sql } from "../db.ts";
 import { serverModules } from "../modules.ts";
 import { MODELS } from "../providers/llm.ts";
+import { runtimeEnv } from "../runtime-config.ts";
 
 export interface Capability {
   /** The step's name on the admin page, with an explanation in full-width brackets if it needs one; alerts use the name alone. */
@@ -110,7 +111,7 @@ export async function modelFor(capability: CapabilityKey | (string & {})): Promi
   const c = capabilities()[capability];
   if (!c) throw new Error(`unknown model step: ${capability}`);
   const held = (await switches())[capability];
-  const chosen = held && MODELS[held] ? held : process.env[c.env] ?? c.default;
+  const chosen = held && MODELS[held] ? held : runtimeEnv(c.env) ?? c.default;
   return MODELS[chosen] ? chosen : c.default;
 }
 
@@ -120,7 +121,7 @@ export async function modelSources(): Promise<Record<string, { model: string; so
   const out: Record<string, { model: string; source: "admin" | "env" | "default"; invalid?: string }> = {};
   for (const [key, c] of Object.entries(capabilities())) {
     const pick = held[key];
-    const env = process.env[c.env];
+    const env = runtimeEnv(c.env);
     if (pick && MODELS[pick]) {
       out[key] = { model: pick, source: "admin" };
       continue;

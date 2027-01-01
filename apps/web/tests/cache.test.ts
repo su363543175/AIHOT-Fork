@@ -117,13 +117,19 @@ test("missing routes cannot be hidden by a root-only request; errors and redirec
 });
 
 test("retired admin routes and actions stay uncached and never become public cache entries", async () => {
-  for (const pathname of ["/admin", "/admin/sources", "/admin/login", "/admin/sources.data"]) {
+  for (const pathname of ["/admin", "/admin/sources", "/admin/sources.data"]) {
     const none = await fetch(`${origin}${pathname}`);
     assert.equal(none.status, 404, pathname);
     assert.equal(none.headers.get("Cache-Control"), "private, no-store", pathname);
     assert.equal(none.headers.get("X-Accel-Expires"), "0", pathname);
     await none.text();
   }
+  const login = await fetch(`${origin}/admin/login`);
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(login.headers.get("X-Accel-Expires"), "0");
+  assert.equal(login.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  await login.text();
   const action = await fetch(`${origin}/hot.data`, { method: "POST" });
   assert.equal(action.status, 405);
   assert.equal(action.headers.get("Cache-Control"), "private, no-store");
@@ -174,7 +180,7 @@ test("browser freshness shares the selected deadline and never renews an expired
 // A withdrawal purges the list pages at their bare addresses (modules/ops/backend/purge.ts): a filtered or later page
 // is an entry of its own at the edge, gone only when it expires. Check every language the site serves.
 test("filtered and later list pages stay in shared caches a minute at most", async () => {
-  const pathnames = ["/?tag=x", "/?category=ai-models", "/_.data?tag=x", "/all?page=2", "/all.data?page=2"];
+  const pathnames = ["/?tag=x", "/?category=policy", "/_.data?tag=x", "/all?page=2", "/all.data?page=2"];
   if (ENGLISH) pathnames.push("/en?tag=x", "/en.data?tag=x", "/en/all?page=2", "/en/all.data?page=2");
   const savedDeadline = deadline;
   try {
@@ -265,15 +271,16 @@ test("a page without a loader still answers navigation with an empty result", as
   assert.equal(result["routes/terms"]!.data, null);
 });
 
-test("browser caching preserves noindex and keeps retired admin sign-in private 404", async () => {
+test("browser caching preserves noindex and keeps admin sign-in private and unindexed", async () => {
   const feedback = await fetch(origin + "/feedback");
   assert.equal(feedback.status, 200);
   assert.match(await feedback.text(), /name="robots" content="noindex/);
   assert.equal(feedback.headers.get("Cache-Control"), "public, max-age=300, s-maxage=300, must-revalidate");
   const login = await fetch(origin + "/admin/login");
-  assert.equal(login.status, 404, "retired engine admin sign-in returns 404");
+  assert.equal(login.status, 200);
   assert.equal(login.headers.get("Cache-Control"), "private, no-store");
-  await login.text();
+  assert.equal(login.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  assert.match(await login.text(), /name="robots" content="noindex/);
 });
 
 test("a visitor cannot name its own address to the api without a trusted proxy in front", async () => {

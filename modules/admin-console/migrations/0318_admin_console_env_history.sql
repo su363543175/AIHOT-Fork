@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS admin_console_env_history (id bigserial PRIMARY KEY, actor text NOT NULL, action text NOT NULL, reason text, target_id bigint, changes jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());

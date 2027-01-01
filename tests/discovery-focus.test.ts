@@ -58,7 +58,7 @@ async function report(name: string, r: Report) {
   await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,
       visibility,visible_after,channel,category,body_mode,tags,seo_indexed_at)
     VALUES (${article},${src},${r.title ?? "公开报道"},${r.summary ?? "一段转述原文的摘要。"},${`https://example.org/${article}`},${r.at},${r.at},${r.at},${r.selected ?? true},true,
-      ${r.indexable ?? true},${r.visibility ?? "public"},${r.at},${r.channel ?? "news"},'ai-models',${r.bodyMode ?? (r.body === undefined && !r.article ? "summary" : "full")},
+      ${r.indexable ?? true},${r.visibility ?? "public"},${r.at},${r.channel ?? "news"},'policy',${r.bodyMode ?? (r.body === undefined && !r.article ? "summary" : "full")},
       ${r.tags ?? []},${r.manual ? r.at : null})`;
   return article;
 }
@@ -357,7 +357,7 @@ test("a wave of restored selections cannot crowd a new article out of either new
   await sql`INSERT INTO publications (article_id,source_id,title,summary,url,timeline_at,discovered_at,sort_at,selected,eligible,indexable,
       visibility,visible_after,channel,category,body_mode)
     SELECT id, source_id, title, '旧报道', url, timeline_at, discovered_at, timeline_at, true, true, true,
-      'public', ${restored}, 'news', 'ai-models', 'full' FROM articles WHERE starts_with(id, ${prefix})`;
+      'public', ${restored}, 'news', 'policy', 'full' FROM articles WHERE starts_with(id, ${prefix})`;
   await sql`INSERT INTO selected_ledger (seq,article_id,op,changed_at)
     SELECT i + 1, ${prefix} || i::text, 'upsert', ${ago(72)} FROM generate_series(1,1000) i`;
   assert.deepEqual(urls(await file("news")), [`/items/${fresh}`]);

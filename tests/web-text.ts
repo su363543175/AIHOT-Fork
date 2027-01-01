@@ -11,6 +11,7 @@ export const CHINESE_ONLY: Array<{ pattern: RegExp; why: string }> = [
   { pattern: /^modules\/legacy\/web/, why: "the retired API guide and archived terms are in Chinese" },
   { pattern: /^modules\/ops\/web\/expiry/, why: "an admin page" },
   { pattern: /^modules\/prompts\/web/, why: "the prompts stand word for word as they were written, in Chinese; the English site does not lead there" },
+  { pattern: /^modules\/admin-console\/(?:web|shared)\//, why: "the back office is for the owner only" },
 ];
 
 const calleeName = (callee: Node): string | null =>

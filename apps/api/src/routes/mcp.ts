@@ -337,7 +337,7 @@ function allowedHosts(): Set<string> {
     "localhost",
     "127.0.0.1",
     "[::1]",
-    ...(process.env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()),
+    ...config.mcpAllowedHosts.split(",").map((h) => h.trim()),
   ].map(hostnameFromAuthority).filter((host): host is string => host !== null));
 }
 

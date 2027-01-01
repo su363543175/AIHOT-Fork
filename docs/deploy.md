@@ -10,7 +10,7 @@ cd myhot
 node scripts/init-env.ts --llm-key <你的模型 API Key>
 ```
 
-`init-env.ts` 会生成 `.env`，填好随机密钥。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`、`POSTGRES_PASSWORD`（各用 `openssl rand -hex 32` 生成）和 `LLM_API_KEY`。
+`init-env.ts` 会生成 `.env`，填好随机密钥。它还会生成管理员初始引导凭据（账号 `admin` 与随机初始密码，只在终端显示一次，密码只以哈希保存）和配置主密钥 `ADMIN_CONFIG_SECRET`；首次登录后该账号保存在数据库，之后在后台“管理员”页管理账号和密码；后台入口是 `/admin/login`。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`、`POSTGRES_PASSWORD`（各用 `openssl rand -hex 32` 生成）、`LLM_API_KEY`，以及管理员后台的初始引导 `ADMIN_USERNAME`、`ADMIN_PASSWORD_HASH`（用 `node scripts/hash-admin-password.ts <新密码>` 生成；Docker Compose 的 `.env` 请用单引号包住哈希）和 16 位十六进制随机码 `ADMIN_CONFIG_SECRET`。
 
 启动前检查 `.env` 的 `SITE_URL`：本机试用保留 `http://localhost:3000`；部署到服务器时改成读者实际访问的地址。例如通过服务器 IP 访问时（把示例 IP 换成自己的）：
 
@@ -61,9 +61,13 @@ MCP 默认接受 `SITE_URL` 的主机以及 `localhost`、`127.0.0.1`、`[::1]`�
 
 ### 通知目的地
 
-飞书报告推送需要同时在 `.env` 设置 `FEISHU_CONTENT_PUSH_ENABLED=true` 和报告群机器人的 `FEISHU_REPORT_WEBHOOK_URL`，并在数据库启用报告目的地。总开关只接受小写 `true`，配置地址和总开关不会自动启用目的地。修改 `.env` 后要让 worker 重新加载配置；Docker 部署在项目目录执行 `docker compose up -d --force-recreate worker`，非 Docker 部署重启 worker。启用后只推新发布的当期报告。
+飞书报告推送只用群自定义机器人 webhook，不需要企业自建应用或群 `chat_id`。需要同时在 `.env` 设置 `FEISHU_CONTENT_PUSH_ENABLED=true` 和报告群自定义机器人的 `FEISHU_REPORT_WEBHOOK_URL`（格式为 `https://open.feishu.cn/open-apis/bot/v2/hook/<token>`），并在数据库启用报告目的地 `feishu-app-reports`。总开关只接受小写 `true`，配置地址和总开关不会自动启用目的地；`FEISHU_CONTENT_PUSH_ENABLED=true` 也会作用于其他已启用且配置完整的飞书 webhook 目的地，开启前先核对所有目的地，只保留需要启用的一个。修改 `.env` 后要让 worker 重新加载配置；Docker 部署在项目目录执行 `docker compose up -d --force-recreate worker`，非 Docker 部署重启 worker。
 
-worker 启动时调用 `ensureContentTargets()` 建立默认目的地；报告群的键是 `feishu-reports`，新建时关闭，已有设置不会被覆盖。以下命令在项目目录执行，通过 worker 的数据库配置操作，不发送 webhook。先查询：
+启用后只推新发布的当期日报、周报、月报，每期只发一张卡片，包含报告标题、对应报告详情页的查看链接和「查看本期日报／周报／月报」按钮；不再附带逐条新闻摘要或原文按钮，也不因内容长拆卡。链接取 `SITE_URL` 的公开地址，生产应为群成员可访问的 HTTPS 域名。
+
+飞书自定义机器人需在目标群的“群设置 → 群机器人”中添加并复制 Webhook 地址。安全设置推荐使用“自定义关键词”（例如填 `查看链接` 或站名，卡片文本中包含该词），或配置 worker 出网 IP 白名单；校验失败分别返回 `code=19024`、`code=19022`，会在投递记录里标为 `failed`。当前发送不带签名参数，**不要开启“签名校验”**，否则飞书会拒收。修改机器人安全设置或重新生成 Webhook 地址后，需同步更新 `.env` 并重新加载 worker。
+
+worker 启动时调用 `ensureContentTargets()` 建立默认目的地；报告群的键是 `feishu-app-reports`，新建时关闭，已有设置不会被覆盖。旧报告目的地 `feishu-reports` 不再由代码创建、读取或写入；已有数据库中的旧行和历史投递记录会保留用于追溯，若旧行仍处于启用状态，建议用下面的方法关闭。以下命令在项目目录执行，通过 worker 的数据库配置操作，不发送 webhook。先查询：
 
 ```bash
 docker compose exec -T worker node --input-type=module -e '
@@ -79,7 +83,7 @@ try { console.log(await listTargets()); } finally { await closeDb(); }
 docker compose exec -T worker node --input-type=module -e '
 import { setTargetEnabled } from "./packages/backend/src/admin/settings.ts";
 import { closeDb } from "./packages/backend/src/db.ts";
-try { console.log(await setTargetEnabled("feishu-reports", true, "启用报告推送", "operator")); } finally { await closeDb(); }
+try { console.log(await setTargetEnabled("feishu-app-reports", true, "启用报告推送", "operator")); } finally { await closeDb(); }
 '
 ```
 
@@ -91,7 +95,7 @@ try { console.log(await setTargetEnabled("feishu-reports", true, "启用报告�
 docker compose exec -T worker node --input-type=module -e '
 import { auditHistory } from "./packages/backend/src/audit.ts";
 import { closeDb } from "./packages/backend/src/db.ts";
-try { console.log(await auditHistory("notify-target:feishu-reports")); } finally { await closeDb(); }
+try { console.log(await auditHistory("notify-target:feishu-app-reports")); } finally { await closeDb(); }
 '
 ```
 
@@ -108,7 +112,7 @@ try { console.log(await auditHistory("notify-target:feishu-reports")); } finally
   - 新增“大量信源抓取失败”：开着采集时，最近一次抓取失败的信源不少于 50 个、且占最近抓取过的信源 15% 以上，按“读者受影响”一级告警，多半是服务器连外网的线路或代理断了。
   - 选填的 `WEBHOOK_HUB_URL`、`WEBHOOK_HUB_KEY`（协议见 `.env.example`）：配好后（还要 `FEISHU_INTERNAL_ENABLED=true`），“读者受影响”和“今天要处理”两级的告警先交给你自己的自动处理服务，交出去 1 小时（读者受影响）或 3 小时（今天要处理）后还没恢复，或者同一个问题一天里第三次交出去，才发给你；只有你能处理的（比如模型服务拒绝调用、要核对账号或额度）照常立刻发。09:00 的系统日报被它收下就不再发给你。发给你本人的消息也先交给它的 `/tell`，没收下再走飞书。超过 30 分钟送不出去，会告警“自动处理暂时接不到任务”，这期间告警直接发给你。不配置就和原来一样。以前代码里读过、没写进文档的 `AGENT_WEBHOOK_URL`、`AGENT_WEBHOOK_KEY` 不再读取，请求格式也换了，用过的照 `.env.example` 改。
   - 告警群机器人（`FEISHU_ALERT_WEBHOOK_URL`）一次只发一条，等上一条有答复或失败后再隔 600 毫秒发下一条，不会超过飞书自定义机器人的频率限制。
-  - 飞书报告推送默认关闭，启用方法见[通知目的地](#通知目的地)。日报卡片列出要闻、看点和快讯的简短摘要及原文入口，超长时按新闻条目拆卡。每张卡片都提供「阅读完整报告」按钮。
+  - 飞书报告推送默认关闭，启用方法见[通知目的地](#通知目的地)。只推新发布的当期日报、周报、月报，每期发送一张精简链接卡片，包含标题、报告详情页查看链接和查看按钮。
 - **模型服务拒绝调用后的暂停**：拒绝之前已经发出的请求后来成功了，不再解除暂停（它可能用掉了最后的额度），只有拒绝之后发出的请求成功才解除。拒绝时也不再顺手删掉其他模型一天前已经过期的暂停记录：两个模型同时被拒会互相等对方的行锁，死锁后丢掉那次拒绝；过期的暂停本就不再生效，留在 `settings` 里，等那个模型下一次调用成功时删掉。
 - **图片**：网页上的图片先给 AVIF（`<picture>`，不支持的浏览器照旧用原来的格式）。AVIF 版本由 worker 在后台按需生成，比原来的格式小一成以上才保留，生成好之前先返回原来的格式；图片缓存会多占一些空间。源站拒绝或已删除（401、403、404、410）的图片，失败结果缓存 6 小时，不再每分钟回源。
 - **备份**：每个文件只上传一次，放在一个前缀下（见下方 [备份](#备份)）；原来每天都传一份到 `daily/`、周日和每月 1 日再各多传一份。按前缀设过过期规则的，核对一下。没有附件时只传 `.dump`，不再生成空的文件包。
@@ -121,6 +125,8 @@ try { console.log(await auditHistory("notify-target:feishu-reports")); } finally
 正文原生视频修复会为已有可用视频补播放控件，并去掉空播放器，不写回文章、不调用模型。旧版清洗时已经丢弃的媒体地址无法从存档恢复；升级不批量重新抽取，已有成功正文会跳过抽取，内容哈希相同时重新抽取也可能保留原 HTML。后续新正文按[信源说明](sources.md)保留原生视频，文件继续由浏览器直连原站，签名地址可能过期。
 
 正文插图里的内嵌 SVG 图改为保留原站写的文字说明（见[信源说明](sources.md)），只作用于之后抽取的正文；已存的正文不变，升级不批量重新抽取。
+
+飞书报告推送改为只用自定义机器人 webhook：目的地键从 `feishu-reports` 改为 `feishu-app-reports`，`.env` 的 `FEISHU_REPORT_WEBHOOK_URL` 改为独立配置项；每期日报、周报、月报只发送一张带本期报告查看链接的卡片，不再附带新闻摘要、原文按钮或按条目拆卡。没有数据库迁移；已有数据库中的旧 `feishu-reports` 行和历史投递记录会保留用于追溯，但新代码不再读写旧行，启用新目的地后旧行不会继续收到报告。升级后先启动一次新 worker 让 `ensureContentTargets()` 建立默认关闭的 `feishu-app-reports`，再按[通知目的地](#通知目的地)配置 `.env` 并启用该目的地；旧 `feishu-reports` 如仍启用应关闭。关闭自动生成目的地或关闭安全阀期间不会补发启用前已生成的报告。
 
 先按下方 [备份](#备份) 一节备份。构建完成后停止旧服务，再运行迁移和新版服务：
 
@@ -136,6 +142,24 @@ docker compose run --rm setup && docker compose up -d
 新迁移遇到长期占锁会报出文件名和等待超时，先处理占锁事务，再重跑 setup，不要跳过迁移或改写迁移账本。并发索引创建中断可能留下无效索引：核实报错中的对象后，用 `DROP INDEX CONCURRENTLY <索引名>` 清理该失败索引再重跑；有效但定义不同的同名索引须先核对差异。这些保护不改变上述 Docker 更新顺序，跨旧版本升级仍可能执行历史上的破坏性迁移。
 
 下面按时间从新到旧列出每次更新要注意的事。
+
+#### 站内微信公众号采集（wxfeed 模块）（2026 年 12 月 31 日）
+
+没有迁移。新增站点模块 `modules/wxfeed`：`mp_account`（微信公众号）信源可以在后台粘贴任意一篇文章链接解析出公众号信息后创建，由 wxfeed 定时采集（微信读书 Web 通道，每 20 分钟取该号最新一篇文章，历史文章无法回补），正文入库但站内展示仍由信源的 `site_fulltext` 控制。使用前需要：
+
+- 在 `.env` 打开安全阀 `WXFEED_COLLECT_ENABLED=true`（或在后台「环境配置」里打开），并在「环境配置」保存微信读书 Cookie（`WEREAD_COOKIE`，管理页保存值优先于环境变量）。不配置 Cookie 或不开阀时模块不发出任何外部请求。
+- Docker 部署需要重新构建镜像（`Dockerfile` 增加了 `modules/wxfeed/package.json` 的复制）。
+- 不配置 Cookie 的部署行为不变；原来靠外部脚本经 `/api/ingest/items` 推送 `mp_account` 信源的方式继续可用，两者可并存。后台「立即抓取」现在由 wxfeed 模块执行（需要 Cookie），不再提示"没有手动抓取能力"。
+
+#### 站点模块后台管理（2026 年 12 月 31 日）
+
+新增站点模块 `modules/admin-console`，提供管理员登录、环境变量配置和信源管理页面，入口 `/admin/login`；引擎自带的旧网页后台仍保持退场。
+
+- 新表 `admin_console_admins`、`admin_console_logins`、`admin_console_login_failures`、`admin_console_runtime_config`、`admin_console_env_history`、`admin_console_processes`（迁移 `0315`–`0320`，Docker 的 `setup` 会自动执行，无需手动操作）。
+- 新增管理员初始引导凭据 `ADMIN_USERNAME`、`ADMIN_PASSWORD_HASH` 和配置主密钥 `ADMIN_CONFIG_SECRET`。管理员账号和密码哈希保存在 `admin_console_admins` 表：`ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` 只在表为空时（首次登录）导入为初始账号，之后修改环境变量不再影响登录；已登录管理员在后台“管理员”页新增账号、修改任意账号的密码，密码不存明文、不返回给浏览器。`scripts/init-env.ts` 会生成随机初始密码（只显示一次）和主密钥，并把哈希写成单引号形式（避免 Docker Compose 展开 `$`）；已有部署升级后可直接用原先在 `.env` 配置的 `ADMIN_*` 作为初始账号导入，或按 `docs/deploy.md` 的“后台管理”一节重新初始化。未配置可导入的初始凭据且管理员表为空时，登录返回 503 并说明如何初始化，`/admin/*` 页面返回站点 404、后台接口返回 401，其他功能不受影响。
+- 环境配置页把参数分为运行期（存数据库，保存后 API 和 worker 约 2 秒内生效）和重启类（写回 `.env` 或凭据目录，保存后需重启 API 和 worker）。运行期密钥由 `ADMIN_CONFIG_SECRET` 加密存储，读取顺序为“数据库覆盖 → 环境变量/凭据文件 → 代码默认值”，数据库暂时不可用时安全阀首次读取按关闭处理。安全阀行为不变，仍只有写成 `true` 才打开。
+- 安全阀、模型、告警阈值、图片代理上限等运行期参数现在按请求/任务读取，不再在进程启动时快照；修改 `.env` 后仍建议重启以保持一致。
+- Docker 部署升级后需要重新构建（`Dockerfile` 增加了模块清单复制）并重建 api 容器以启用 `.env` 可写挂载；`docker compose up -d --build` 后旧容器若没有该挂载，在后台保存重启类参数会提示没有写入权限，页面或 `.env` 手动修改仍可用。
 
 #### 日报发布对齐的领头分类（2026 年 12 月 16 日）
 
@@ -326,9 +350,20 @@ docker compose logs -f --tail 100 api worker
 
 后台的“运行”页能看到每个定时任务最近的结果，“信源”页能看到每个信源的抓取状况。
 
+### 后台管理（登录、环境配置、信源）
+
+站点模块 `admin-console` 提供后台：`/admin/login` 登录，`/admin/sources` 管理信源（列表筛选分页、新增、预览抓取、编辑、暂停/恢复、立即抓取、审计历史），`/admin/settings/env` 配置环境变量（分组、保存前 diff、修改记录与回滚），`/admin/admins` 管理管理员账号（列表、新增账号、修改任意账号密码）。未登录访问后台页面返回站点 404，接口返回 401。
+
+- 管理员账号保存在数据库 `admin_console_admins` 表，密码只保存加盐 scrypt 哈希，接口不回显。`ADMIN_USERNAME` 与 `ADMIN_PASSWORD_HASH`（`.env`、`auth.env` 或容器环境变量）只在该表为空时作为初始账号导入一次（首次登录时触发），之后登录以数据库为准，改环境变量不再影响登录。首次部署可用 `node scripts/hash-admin-password.ts <初始密码>` 生成哈希写入 `.env`（Docker Compose 的 `.env` 用单引号包住哈希）并重启 API；`scripts/init-env.ts` 会一次性生成。
+- 后台“管理员”页：任何已登录管理员都能新增管理员账号、为任意账号（包括自己）设置新密码；修改密码后该账号所有旧会话立即失效，当前账号改自己密码时后端签发新会话保持登录。这些操作写审计日志，不记录密码或哈希。所有管理员都忘记密码时，部署者清空管理员表并更新 `.env` 中的初始引导凭据后重新导入，例如 Docker 部署先执行 `docker compose exec -T db psql -U aihot -d aihot -c "DELETE FROM admin_console_admins; DELETE FROM admin_console_logins;"`，再用 `node scripts/hash-admin-password.ts <新密码>` 更新 `.env` 的 `ADMIN_PASSWORD_HASH='...'` 并执行 `docker compose up -d --force-recreate api`，随后用新密码登录导入初始账号；清空管理员表会让所有人旧会话失效。若管理员表为空且没有可导入的初始凭据，登录返回 503 并提示初始化方式。
+- 环境配置页只编辑白名单参数：运行期参数（模型、向量、分步模型、付费服务 key、通知、安全阀、告警阈值等）保存在数据库，保存后 API 和 worker 约 2 秒内生效；密钥用 `ADMIN_CONFIG_SECRET` 派生的密钥加密后存储，页面不回显。重启类参数（`SITE_URL`、`SESSION_SECRET`、`LOG_LEVEL`、备份配置等）写回 `.env`（或 `AIHOT_CREDENTIALS_DIR` 下的 `auth.env`、`models.env`、`collectors.env`、`integrations.env`），保存成功后会明确提示需要重启 API 和 worker：Docker 执行 `docker compose up -d --force-recreate api worker`。`DATABASE_URL`、`POSTGRES_*`、`NODE_ENV`、`PORT`、`DEV_AUTH_*`、`ALLOW_PRIVATE_NETWORK_FETCH`、`ADMIN_USERNAME`、`ADMIN_PASSWORD_HASH`、`ADMIN_CONFIG_SECRET` 等部署变量不在后台展示或修改。
+- `ADMIN_CONFIG_SECRET` 是 16 位十六进制随机码，只放在 env 或 `auth.env`，不要存数据库、不要写进日志；更换主密钥后数据库里已加密的密钥无法解密，需要在页面上重新填写。
+- Docker 部署时 `docker-compose.yml` 把宿主机 `.env` 以可写方式挂载到 api 容器的 `/app/.env`。若宿主机 `.env` 对容器内 `node` 用户（uid 1000）不可写，保存重启类参数会返回具体原因，此时执行 `chown 1000:1000 .env`，或改用凭据目录：设置 `AIHOT_CREDENTIALS_DIR=/app/credentials`，把这个可写目录挂载进 api 和 worker 容器，并把 `auth.env` 等分组文件放在其中。配置文件以临时文件加 rename 原子替换、权限收紧为 0600，并在写入前保留上一版 `.bak`。
+- 后台页面和接口都返回 `Cache-Control: private, no-store` 与 `X-Robots-Tag: noindex, nofollow`；登录失败按账号和 IP 限流，写接口要求同源 `Origin`/`Referer` 和自定义请求头。
+
 ### 管理员会话与配置变更
 
-会话绑定登录时的管理员密码。修改管理员密码或会话密钥后，应重启所有 API 进程，使它们加载相同的新配置；只编辑配置文件不代表正在运行的进程已生效，混用旧代码或旧配置的进程不能提供统一撤权。
+会话绑定该管理员账号当前的密码哈希。管理员在后台修改密码后，该账号的旧会话立即失效，不需要重启 API；当前账号改自己密码时后端签发新会话。清空管理员表重新导入初始账号也会使旧会话失效。轮换 `SESSION_SECRET` 或修改其它启动配置后，应重启所有 API 进程，使它们加载相同的新配置；只编辑配置文件不代表正在运行的进程已生效，混用旧代码或旧配置的进程不能提供统一撤权。
 
 有效配置改变后，会话不再接受旧密码的授权；轮换或移除 `SESSION_SECRET` 也会使会话失效。
 

@@ -5,6 +5,7 @@
 // are still served); a spent day goes into the alerts' digest.
 import { beijingDate } from "@aihot/contracts/time";
 import { DEPLOYMENT } from "@aihot/site";
+import { runtimeEnv } from "../runtime-config.ts";
 import { sql } from "../db.ts";
 import { WindowBudgetCircuit } from "../lib/circuit.ts";
 import { logError } from "../lib/log-error.ts";
@@ -14,15 +15,15 @@ function budget(env: string | undefined, site: number | undefined, unit: number)
   const value = env ?? site;
   return value === undefined ? Infinity : Number(value) * unit;
 }
-const MINUTE_BUDGET = budget(process.env.IMGPROXY_UPSTREAM_MB_PER_MINUTE, DEPLOYMENT.imageUpstreamBudget?.mbPerMinute, 1e6);
-const DAY_BUDGET = budget(process.env.IMGPROXY_UPSTREAM_GB_PER_DAY, DEPLOYMENT.imageUpstreamBudget?.gbPerDay, 1e9);
+const minuteBudget = () => budget(runtimeEnv("IMGPROXY_UPSTREAM_MB_PER_MINUTE"), DEPLOYMENT.imageUpstreamBudget?.mbPerMinute, 1e6);
+const dayBudget = () => budget(runtimeEnv("IMGPROXY_UPSTREAM_GB_PER_DAY"), DEPLOYMENT.imageUpstreamBudget?.gbPerDay, 1e9);
 
 const upstreamCircuit = new WindowBudgetCircuit({
-  minuteLimit: MINUTE_BUDGET,
-  dayLimit: DAY_BUDGET,
+  get minuteLimit() { return minuteBudget(); },
+  get dayLimit() { return dayBudget(); },
   dayKey: beijingDate,
   formatReason: (window) =>
-    window === "minute" ? `图片代理上游流量超过每分钟 ${MINUTE_BUDGET / 1e6} MB` : `图片代理上游流量超过当日 ${DAY_BUDGET / 1e9} GB`,
+    window === "minute" ? `图片代理上游流量超过每分钟 ${minuteBudget() / 1e6} MB` : `图片代理上游流量超过当日 ${dayBudget() / 1e9} GB`,
   onTrip: (window, { reason, at, dayBytes }) => {
     void sql`INSERT INTO settings (key, value, updated_by) VALUES ('egress.imgproxy', ${sql.json({ window, reason, at: new Date(at).toISOString(), dayBytes })}, 'api')
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`.catch((error) => {

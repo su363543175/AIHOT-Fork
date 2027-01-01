@@ -18,6 +18,7 @@
 // Only a persistent problem after that, an unavailable channel or an owner matter reaches the owner.
 // Delivery goes through sendAlert (alert webhook or ops chat, internal-chat fallback; off unless FEISHU_INTERNAL_ENABLED).
 import { collectionEnabled, modelCallsEnabled } from "../config.ts";
+import { runtimeEnv } from "../runtime-config.ts";
 import { randomUUID } from "node:crypto";
 import { addDays, beijingAt, beijingDate, beijingDay, beijingStamp, isValidDate } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
@@ -66,8 +67,8 @@ const modelsOn = modelCallsEnabled;
  * the site's own setting; small source lists are quieter), and how long while editorial fetches keep
  * succeeding. At most a day: the check looks one day back.
  */
-const QUIET_MINUTES = Math.min(Number(process.env.ALERT_QUIET_MINUTES || ALERTS.quietMinutes), 1440);
-const QUIET_FETCHING_MINUTES = Math.min(Math.max(ALERTS.quietWhileFetchingMinutes, QUIET_MINUTES), 1440);
+const quietMinutes = () => Math.min(Number(runtimeEnv("ALERT_QUIET_MINUTES") || ALERTS.quietMinutes), 1440);
+const quietFetchingMinutes = (quiet: number) => Math.min(Math.max(ALERTS.quietWhileFetchingMinutes, quiet), 1440);
 
 /** One check: the problems it finds now. `open` retains ongoing incidents, read once per round. */
 type FindingWithCoverage = Finding & { coveredSourceFailures?: string[] };
@@ -125,11 +126,13 @@ async function contentCollection(now: number, open: AlertState): Promise<Finding
   if (!collectionEnabled() && !open["content.collect"]) return [];
   const [last] = await sql<{ at: Date | null }[]>`SELECT max(a.discovered_at) AS at FROM articles a
     JOIN sources s ON s.id = a.source_id WHERE s.participation_mode = 'editorial' AND a.discovered_at > now() - interval '1 day'`;
+  const quietMinutesNow = quietMinutes();
+  const quietFetching = quietFetchingMinutes(quietMinutesNow);
   const quietFor = last?.at ? now - last.at.getTime() : Infinity;
-  if (quietFor <= QUIET_MINUTES * 60_000) return [];
+  if (quietFor <= quietMinutesNow * 60_000) return [];
   // Fetches still succeeding with nothing new (including unchanged 304 heartbeats on sources.last_ok_at) is the sources being quiet, not collection stopping.
-  const quietSince = new Date(now - QUIET_MINUTES * 60_000);
-  const [fetching] = quietFor <= QUIET_FETCHING_MINUTES * 60_000 ? await sql`SELECT 1 WHERE
+  const quietSince = new Date(now - quietMinutesNow * 60_000);
+  const [fetching] = quietFor <= quietFetching * 60_000 ? await sql`SELECT 1 WHERE
     EXISTS (SELECT 1 FROM fetch_runs f JOIN sources s ON s.id = f.source_id
       WHERE s.participation_mode = 'editorial' AND f.status = 'ok' AND f.started_at > ${quietSince})
     OR EXISTS (SELECT 1 FROM sources s
@@ -146,9 +149,9 @@ async function contentCollection(now: number, open: AlertState): Promise<Finding
     heals: ALERTS.usualFlow ? `没有，${ALERTS.usualFlow}` : "没有",
     action: "把这条发给 AI 排查处理",
     agentFirst: true,
-    detail: quietFor <= QUIET_FETCHING_MINUTES * 60_000
-      ? `editorial articles.discovered_at 超过 ${QUIET_MINUTES} 分钟没有新值，期间没有一次成功的 editorial fetch_runs（热度信号单独评估）；查 worker、sources.schedule、出网代理与采集失败`
-      : `editorial articles.discovered_at 超过 ${QUIET_FETCHING_MINUTES} 分钟没有新值（采集仍成功也算）；查采集结果为何一直是 new_count=0：解析、去重与入库`,
+    detail: quietFor <= quietFetching * 60_000
+      ? `editorial articles.discovered_at 超过 ${quietMinutesNow} 分钟没有新值，期间没有一次成功的 editorial fetch_runs（热度信号单独评估）；查 worker、sources.schedule、出网代理与采集失败`
+      : `editorial articles.discovered_at 超过 ${quietFetching} 分钟没有新值（采集仍成功也算）；查采集结果为何一直是 new_count=0：解析、去重与入库`,
     since: last?.at ?? undefined,
   }];
 }

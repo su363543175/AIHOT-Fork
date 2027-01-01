@@ -22,6 +22,11 @@ export interface ModulePage {
   admin?: true;
   /** An admin page's name in the back office's sidebar. */
   nav?: string;
+  /**
+   * A private page served at its own path outside the admin and site shells, for pages such as sign-in.
+   * Excluded from public page listings, English editions and shared page caches; its path sits under admin/.
+   */
+  bare?: true;
   /** Also served in English at /en/<path>: the page's reader-facing text is written in both languages (apps/web/app/lib/i18n.ts). */
   en?: true;
 }
@@ -49,6 +54,8 @@ export interface ModuleDeclaration {
 export function defineModule(module: ModuleDeclaration): ModuleDeclaration {
   for (const item of module.pages ?? []) for (const page of "layout" in item ? item.pages : [item]) {
     if (page.gray && page.admin) throw new Error("A page cannot be both gray and admin");
+    if (page.bare && (page.gray || page.admin)) throw new Error("A bare page is neither gray nor admin");
+    if (page.bare && !/^admin\//.test(page.path)) throw new Error("A bare page lives under admin/ so shared caches treat it as private");
     if (page.admin && "layout" in item) throw new Error("An admin page sits in the back office's shell, not a module's layout");
     if (page.admin && !page.nav) throw new Error("An admin page needs its name in the back office's sidebar (nav)");
   }

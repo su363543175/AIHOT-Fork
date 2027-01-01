@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { dotInt8 } from "@aihot/contracts/grouping";
 import { closeDb, sql } from "@aihot/backend/db";
-import { EMBEDDING_DIMS, embedTextsEphemeral, ensureEmbeddings, pruneExpiredEmbeddings } from "@aihot/backend/providers/embeddings";
+import { embeddingDims, embedTextsEphemeral, ensureEmbeddings, pruneExpiredEmbeddings } from "@aihot/backend/providers/embeddings";
 import { ModelOutputError, ReceiptBusyError } from "@aihot/backend/providers/receipts";
 
 let answer: unknown;
@@ -20,8 +20,8 @@ const provider = await stub((_hit, req) => {
 process.env.DASHSCOPE_BASE_URL = `${provider.url}/v1`;
 process.env.DASHSCOPE_API_KEY = "test-key";
 after(async () => { await provider.close(); await closeDb(); });
-/** Distinct unit basis vector along axis `n % EMBEDDING_DIMS` so INT8 unit decoding stays exact to float32 precision. */
-const vector = (n: number) => Array.from({ length: EMBEDDING_DIMS }, (_, i) => (i === (n % EMBEDDING_DIMS) ? 1 : 0));
+/** Distinct unit basis vector along axis `n % embeddingDims()` so INT8 unit decoding stays exact to float32 precision. */
+const vector = (n: number) => Array.from({ length: embeddingDims() }, (_, i) => (i === (n % embeddingDims()) ? 1 : 0));
 function assertVecClose(actual: readonly number[] | undefined, expected: readonly number[], tol = 1e-5) {
   assert.ok(actual);
   assert.equal(actual.length, expected.length);
@@ -31,7 +31,7 @@ function assertVecClose(actual: readonly number[] | undefined, expected: readonl
 }
 
 test("default DashScope embedding dimension is 256 Matryoshka", () => {
-  assert.equal(EMBEDDING_DIMS, 256);
+  assert.equal(embeddingDims(), 256);
 });
 
 test("unusable embedding responses retain the paid answer and never write partial vectors", async () => {
@@ -240,7 +240,7 @@ test("embedTextsEphemeral micro-batches hot_signal texts and never writes to Pos
   const batchSizes: number[] = [];
   answer = (rawBody: string) => {
     const parsed = JSON.parse(rawBody) as { input: string[]; dimensions?: number };
-    assert.equal(parsed.dimensions, EMBEDDING_DIMS);
+    assert.equal(parsed.dimensions, embeddingDims());
     batchSizes.push(parsed.input.length);
     return { data: parsed.input.map((_t, index) => ({ index, embedding: vector(index + 1) })) };
   };

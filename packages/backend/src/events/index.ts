@@ -7,7 +7,7 @@ import {
 import { sql } from "../db.ts";
 import { quotedTweetId } from "../content/posts.ts";
 import { sha256 } from "../lib/ids.ts";
-import { EMBEDDING_DIMS, EMBEDDING_MODEL, embeddingsAvailable, ensureInt8Embeddings } from "../providers/embeddings.ts";
+import { embeddingDims, embeddingModel, embeddingsAvailable, ensureInt8Embeddings } from "../providers/embeddings.ts";
 import { failureKind, isProviderUnavailable } from "../providers/receipts.ts";
 import { isCompositeAnalysis } from "../publication/scope.ts";
 import { reportText } from "./relate.ts";
@@ -81,10 +81,12 @@ function decodeLegacyFloatArray(data: Buffer | null): Int8Vector | null {
   if (data.readInt32BE(0) !== 1 || data.readInt32BE(16) !== 1) return null;
   const len = data.readInt32BE(12);
   if (len <= 0 || data.length < 20 + len * 8) return null;
+  const dims = embeddingDims();
+  const model = embeddingModel();
   let targetDims = len;
-  if (EMBEDDING_DIMS > 0 && len !== EMBEDDING_DIMS) {
-    if (EMBEDDING_MODEL === "text-embedding-v4" && len === 1024 && EMBEDDING_DIMS < 1024) {
-      targetDims = EMBEDDING_DIMS;
+  if (dims > 0 && len !== dims) {
+    if (model === "text-embedding-v4" && len === 1024 && dims < 1024) {
+      targetDims = dims;
     } else {
       return null;
     }
@@ -101,7 +103,8 @@ function decodeLegacyFloatArray(data: Buffer | null): Int8Vector | null {
 
 function decodeRowVector(vecI8: Buffer | null, legacyVec: Buffer | null): Int8Vector | null {
   const v = decodeInt8Vector(vecI8);
-  if (v && (EMBEDDING_DIMS === 0 || v.data.length === EMBEDDING_DIMS)) return v;
+  const dims = embeddingDims();
+  if (v && (dims === 0 || v.data.length === dims)) return v;
   return decodeLegacyFloatArray(legacyVec);
 }
 
@@ -287,7 +290,7 @@ export class ActiveEditorialIndex {
              CASE WHEN cardinality(e.vector) > 0 OR e.vec_i8 IS NULL THEN array_send(e.vector) ELSE NULL END AS legacy_vec
       FROM publications p
       JOIN articles a ON a.id = p.article_id
-      LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = p.article_id AND e.model = ${EMBEDDING_MODEL}
+      LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = p.article_id AND e.model = ${embeddingModel()}
       WHERE p.updated_at >= ${since}
       ORDER BY p.updated_at, p.article_id`;
     for (const row of rows) {
@@ -352,7 +355,7 @@ export class ActiveEditorialIndex {
             SELECT title_zh, summary_zh, subjects, output FROM analyses x
             WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1
           ) an ON true
-          LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = a.id AND e.model = ${EMBEDDING_MODEL}
+          LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = a.id AND e.model = ${embeddingModel()}
           WHERE fa.role IN ('primary', 'report')
             AND NOT ${isCompositeAnalysis(sql`an`)}
             AND p.visibility IS DISTINCT FROM 'withdrawn'
@@ -365,7 +368,7 @@ export class ActiveEditorialIndex {
                  CASE WHEN cardinality(e.vector) > 0 OR e.vec_i8 IS NULL THEN array_send(e.vector) ELSE NULL END AS legacy_vec
           FROM publications p
           JOIN articles a ON a.id = p.article_id
-          LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = p.article_id AND e.model = ${EMBEDDING_MODEL}
+          LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = p.article_id AND e.model = ${embeddingModel()}
           WHERE p.visibility = 'public' AND p.selected
             AND p.discovered_at > ${cutoff}`,
         sql<{ id: number }[]>`
@@ -443,7 +446,7 @@ export class ActiveEditorialIndex {
           SELECT title_zh, summary_zh, subjects, output FROM analyses x
           WHERE x.article_id = a.id ORDER BY input_revision DESC, id DESC LIMIT 1
         ) an ON true
-        LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = a.id AND e.model = ${EMBEDDING_MODEL}
+        LEFT JOIN embeddings e ON e.kind = 'article' AND e.ref_id = a.id AND e.model = ${embeddingModel()}
         WHERE fa.role IN ('primary', 'report')
           AND NOT ${isCompositeAnalysis(sql`an`)}
           AND p.visibility IS DISTINCT FROM 'withdrawn'
